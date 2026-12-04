@@ -19,7 +19,7 @@ interface SeedLanguage {
 interface SeedMeaning
   extends Omit<SaveMeaningInput, "languageId" | "links"> {
   language: string;
-  links?: { language: string; relation: MeaningRelation }[];
+  links?: { language: string; relation: MeaningRelation; note?: string }[];
 }
 
 interface SeedWord {
@@ -59,22 +59,27 @@ const WORDS: SeedWord[] = [
         language: L.python,
         title: "Membership test",
         description:
-          "Checks whether a value is contained in a sequence or collection, such as a list, tuple, string, set, or dictionary.",
-        example: 'items = ["a", "b"]\nprint("a" in items)  # True',
-        gotcha:
-          "Lists and sets test values, while dictionaries test keys. Use .values() to check dictionary values.",
+          "Tests whether a value is present in a sequence or set. In a dictionary, it tests keys.",
+        example: '3 in [1, 2, 3]\n"id" in {"id": 7}',
+        gotcha: "Lists check values; dictionaries check keys.",
         tags: ["membership"],
-        links: [{ language: L.javascript, relation: "confused_with" }],
+        links: [
+          {
+            language: L.javascript,
+            relation: "confused_with",
+            note: "Python checks membership. JavaScript checks property keys.",
+          },
+        ],
       },
       {
         language: L.javascript,
         title: "Property existence",
         description:
-          "Checks whether a property key exists on an object or anywhere in its prototype chain.",
-        example: 'const user = { name: "Ada" };\nconsole.log("name" in user); // true',
+          "Tests whether a property key exists on an object or its prototype chain.",
+        example: '"id" in { id: 7 }\n0 in [42]',
         gotcha:
-          "Arrays check indices, not values: 2 in [1, 2, 3] is false. Use includes() to check values.",
-        tags: ["membership", "objects"],
+          "Arrays check indices, not values. Use includes() for values.",
+        tags: ["objects"],
       },
     ],
   },
@@ -135,33 +140,27 @@ const WORDS: SeedWord[] = [
     meanings: [
       {
         language: L.php,
-        title: "Static members and variables",
+        title: "Class-level member",
         description:
-          "Declares class properties or methods that belong to the class rather than an instance, or local variables that keep state across calls.",
-        example: "class Counter {\n  public static int $count = 0;\n}\nCounter::$count++;",
-        gotcha:
-          "Access static class members with ::. A static local variable persists between function calls.",
-        tags: ["scope"],
+          "Declares a property or method that belongs to the class, not an instance.",
+        example: "public static int $count = 0;",
+        tags: ["classes"],
       },
       {
         language: L.rust,
-        title: "Static lifetime or item",
+        title: "Program lifetime",
         description:
-          "Marks a reference as valid for the entire program, or declares a global item that follows the same 'static lifetime rule.",
-        example: "static GREETING: &str = \"hello\";\nlet message: &'static str = GREETING;",
-        gotcha:
-          "A 'static reference must live for the whole program. It is not the same as a global mutable variable.",
-        tags: ["scope"],
+          "Declares a static item that lives for the entire program.",
+        example: 'static NAME: &str = "Polylex";',
+        tags: ["lifetime"],
       },
       {
         language: L.typescript,
         title: "Class-level member",
         description:
-          "Defines a property or method on the class itself rather than on instances of the class.",
-        example: "class Counter {\n  static count = 0;\n}\nCounter.count++;",
-        gotcha:
-          "Access static members through the class name (Counter.count), not through this or an instance.",
-        tags: ["scope", "types"],
+          "Declares a member accessed through the class, not an instance.",
+        example: "static count = 0;",
+        tags: ["classes"],
       },
     ],
   },
@@ -172,41 +171,32 @@ const WORDS: SeedWord[] = [
       {
         language: L.javascript,
         title: "Arrow function",
-        description:
-          "Separates parameters from the body of an arrow function. An expression body is returned implicitly.",
-        example: "const double = (n) => n * 2;",
-        gotcha:
-          "A block body needs an explicit return, and arrow functions do not have their own this.",
+        description: "Defines a function expression with lexical this.",
+        example: "const double = x => x * 2;",
         tags: ["functions"],
       },
       {
         language: L.typescript,
-        title: "Typed arrow function",
-        description:
-          "Creates an arrow function while annotating its parameter and return types.",
-        example: "const double = (n: number): number => n * 2;",
-        gotcha:
-          "Type annotations are erased at runtime; arrow functions keep JavaScript's this and return rules.",
-        tags: ["functions", "types"],
+        title: "Function type",
+        description: "Separates parameter types from the return type.",
+        example: "type Map = (x: number) => number;",
+        tags: ["types"],
       },
       {
         language: L.php,
-        title: "Array pair and arrow function",
+        title: "Array key/value pair",
         description:
-          "Separates keys from values in array definitions, and separates parameters from the body in a PHP arrow function.",
-        example: '$pairs = ["a" => 1];\n$double = fn(int $n) => $n * 2;',
-        gotcha:
-          "PHP arrow functions use fn, not function, and automatically capture outer variables by value.",
-        tags: ["functions", "arrays"],
+          "Separates an explicit key from its value in an array literal.",
+        example: '$labels = ["id" => 7];',
+        tags: ["arrays"],
       },
       {
         language: L.rust,
         title: "Match arm",
         description:
-          "Separates a match pattern from the expression that runs when the pattern matches.",
-        example: 'let label = match 1 {\n  1 => "one",\n  _ => "other",\n};',
-        gotcha: "Every match must be exhaustive; use _ as the catch-all arm.",
-        tags: ["match"],
+          "Separates a match pattern from its result expression.",
+        example: '0 => "zero",',
+        tags: ["patterns"],
       },
     ],
   },
@@ -295,6 +285,7 @@ export async function seedDevelopmentData(): Promise<SeedResult> {
       links: meaning.links?.map((link) => ({
         languageId: languageId(link.language),
         relation: link.relation,
+        note: link.note,
       })),
     })),
   }));

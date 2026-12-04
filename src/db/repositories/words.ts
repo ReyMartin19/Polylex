@@ -19,6 +19,7 @@ import type {
 } from "../../types/models";
 import { buildWordSearchExpression } from "../search";
 import { loadMeaningsForWord, appendTagStatements, normalizeTagNames } from "./meanings";
+import { linksRepository } from "./links";
 
 interface WordRow {
   id: number;
@@ -118,11 +119,12 @@ function appendLinkStatements(
         continue;
       }
       seen.set(key, link.relation);
+      const note = link.note?.trim() || null;
 
       // Scalar subqueries resolve the meaning ids now that every meaning insert
       // has been queued before this statement.
       statements.push({
-        sql: `INSERT INTO meaning_links (meaning_a_id, meaning_b_id, relation)
+        sql: `INSERT INTO meaning_links (meaning_a_id, meaning_b_id, relation, note)
               VALUES (
                 (SELECT m.id
                  FROM meanings AS m
@@ -132,10 +134,11 @@ function appendLinkStatements(
                  FROM meanings AS m
                  JOIN words AS w ON w.id = m.word_id
                  WHERE w.text = $1 COLLATE NOCASE AND m.language_id = $3),
-                $4
+                $4,
+                $5
               )
               ON CONFLICT DO NOTHING`,
-        values: [wordText, low, high, link.relation],
+        values: [wordText, low, high, link.relation, note],
       });
     }
   }
@@ -243,7 +246,7 @@ function buildUpdateWordStatements(wordId: number, input: SaveWordInput): SqlSta
   return statements;
 }
 
-function mapWord(row: WordRow): Omit<WordDetail, "meanings"> {
+function mapWord(row: WordRow): Omit<WordDetail, "meanings" | "links"> {
   return {
     id: row.id,
     text: row.text,
@@ -366,9 +369,14 @@ export const wordsRepository = {
     assertId(id, "wordId");
     try {
       const row = await getWordRow(id);
+      const [meanings, links] = await Promise.all([
+        loadMeaningsForWord(id),
+        linksRepository.listForWord(id),
+      ]);
       return {
         ...mapWord(row),
-        meanings: await loadMeaningsForWord(id),
+        meanings,
+        links,
       };
     } catch (error) {
       throw translateDatabaseError(error, `Could not load word #${id}`);

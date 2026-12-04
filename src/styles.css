@@ -24,8 +24,16 @@
   --warn-border: #70573b;
 
   /* Controls */
-  --danger: #f0786f;
-  --on-danger: #ffffff;
+  --danger: #ffaaa2;
+  --on-danger: #2a0f0d;
+  --scrim: rgba(8, 10, 9, 0.72);
+
+  /* Code syntax */
+  --code-text: #b1d9f6;
+  --code-keyword: #e2b7fd;
+  --code-string: #a8e4c6;
+  --code-number: #ffd296;
+  --code-comment: var(--text-muted);
 
   /* Type */
   --font-ui: "Inter", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
@@ -68,6 +76,14 @@
   --warn-text: #7a4a00;
 
   --danger: #b4233a;
+  --on-danger: #ffffff;
+  --scrim: rgba(8, 10, 9, 0.45);
+
+  --code-text: #2d526b;
+  --code-keyword: #773993;
+  --code-string: #176447;
+  --code-number: #795017;
+  --code-comment: var(--text-muted);
 }
 
 * {

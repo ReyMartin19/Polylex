@@ -55,8 +55,17 @@ export interface LinkedMeaning {
 export interface MeaningLink {
   id: number;
   relation: MeaningRelation;
+  note: string | null;
   /** The meaning on the other end of this symmetric link. */
   otherMeaning: LinkedMeaning;
+}
+
+export interface WordLink {
+  id: number;
+  relation: MeaningRelation;
+  note: string | null;
+  meaningA: LinkedMeaning;
+  meaningB: LinkedMeaning;
 }
 
 export interface Meaning {
@@ -80,6 +89,7 @@ export interface WordDetail {
   createdAt: string;
   updatedAt: string;
   meanings: Meaning[];
+  links: WordLink[];
 }
 
 export interface WordFilters {
@@ -134,6 +144,7 @@ export interface UpdateMeaningInput {
 export interface SaveMeaningLinkInput {
   languageId: number;
   relation: MeaningRelation;
+  note?: string | null;
 }
 
 export interface SaveMeaningInput {
@@ -156,6 +167,7 @@ export interface AddMeaningLinkInput {
   meaningAId: number;
   meaningBId: number;
   relation: MeaningRelation;
+  note?: string | null;
 }
 
 export type SqlValue = string | number | null;

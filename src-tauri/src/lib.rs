@@ -4,6 +4,7 @@ use tauri_plugin_sql::{Migration, MigrationKind};
 
 const INITIAL_SCHEMA: &str = include_str!("../../src/db/migrations/0001_initial.sql");
 const STARTER_LANGUAGES: &str = include_str!("../../src/db/migrations/0002_starter_languages.sql");
+const MEANING_LINK_NOTE: &str = include_str!("../../src/db/migrations/0003_meaning_link_note.sql");
 const PRODUCTION_DATABASE: &str = "sqlite:polylex.db";
 const DEVELOPMENT_DATABASE: &str = "sqlite:polylex-dev.db";
 
@@ -25,16 +26,33 @@ fn starter_languages_migration() -> Migration {
     }
 }
 
+fn meaning_link_note_migration() -> Migration {
+    Migration {
+        version: 3,
+        description: "add_meaning_link_note",
+        sql: MEANING_LINK_NOTE,
+        kind: MigrationKind::Up,
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let sql = tauri_plugin_sql::Builder::default()
         .add_migrations(
             PRODUCTION_DATABASE,
-            vec![initial_migration(), starter_languages_migration()],
+            vec![
+                initial_migration(),
+                starter_languages_migration(),
+                meaning_link_note_migration(),
+            ],
         )
         .add_migrations(
             DEVELOPMENT_DATABASE,
-            vec![initial_migration(), starter_languages_migration()],
+            vec![
+                initial_migration(),
+                starter_languages_migration(),
+                meaning_link_note_migration(),
+            ],
         )
         .build();
 

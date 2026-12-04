@@ -5,10 +5,20 @@ import type { Theme } from "../types/models";
 
 const appStore = useAppStore();
 const open = ref(false);
+const isCompact = ref(false);
 const root = ref<HTMLElement | null>(null);
+let resizeObserver: ResizeObserver | null = null;
 
 const label = computed(() =>
   appStore.theme === "dark" ? "Dark mode" : "Light mode",
+);
+
+const triggerTitle = computed(() =>
+  isCompact.value
+    ? appStore.theme === "dark"
+      ? "Switch to light mode"
+      : "Switch to dark mode"
+    : label.value,
 );
 
 function choose(theme: Theme): void {
@@ -16,6 +26,14 @@ function choose(theme: Theme): void {
   void appStore.setTheme(theme).catch((error: unknown) => {
     console.error("Polylex could not save the theme.", error);
   });
+}
+
+function onTriggerClick(): void {
+  if (isCompact.value) {
+    choose(appStore.theme === "dark" ? "light" : "dark");
+    return;
+  }
+  open.value = !open.value;
 }
 
 function onDocumentPointerDown(event: PointerEvent): void {
@@ -39,11 +57,25 @@ function onDocumentKeyDown(event: KeyboardEvent): void {
 onMounted(() => {
   document.addEventListener("pointerdown", onDocumentPointerDown);
   document.addEventListener("keydown", onDocumentKeyDown);
+
+  const shell = root.value?.closest<HTMLElement>(".app-shell");
+  if (shell) {
+    const syncCompact = (): void => {
+      isCompact.value = shell.clientWidth < 900;
+      if (isCompact.value) {
+        open.value = false;
+      }
+    };
+    syncCompact();
+    resizeObserver = new ResizeObserver(syncCompact);
+    resizeObserver.observe(shell);
+  }
 });
 
 onUnmounted(() => {
   document.removeEventListener("pointerdown", onDocumentPointerDown);
   document.removeEventListener("keydown", onDocumentKeyDown);
+  resizeObserver?.disconnect();
 });
 </script>
 
@@ -52,9 +84,11 @@ onUnmounted(() => {
     <button
       type="button"
       class="theme-trigger"
-      aria-haspopup="listbox"
-      :aria-expanded="open"
-      @click="open = !open"
+      :title="triggerTitle"
+      :aria-label="triggerTitle"
+      :aria-haspopup="isCompact ? undefined : 'listbox'"
+      :aria-expanded="isCompact ? undefined : open"
+      @click="onTriggerClick"
     >
       <svg
         v-if="appStore.theme === 'dark'"
@@ -223,5 +257,21 @@ onUnmounted(() => {
   stroke-width: 1.6;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+@container app-shell (max-width: 899px) {
+  .theme-trigger {
+    justify-content: center;
+    width: 38px;
+    height: 36px;
+    margin: 0 auto;
+    padding: 0;
+  }
+
+  .theme-label,
+  .chevron,
+  .theme-menu {
+    display: none;
+  }
 }
 </style>

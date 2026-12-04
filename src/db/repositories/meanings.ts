@@ -154,9 +154,8 @@ export async function loadMeaningsForWord(wordId: number): Promise<Meaning[]> {
        m.created_at,
        m.updated_at
      FROM meanings AS m
-     JOIN languages AS l ON l.id = m.language_id
      WHERE m.word_id = $1
-     ORDER BY l.sort_order ASC, l.name COLLATE NOCASE ASC, m.id ASC`,
+     ORDER BY m.created_at ASC, m.id ASC`,
     [wordId],
   );
 

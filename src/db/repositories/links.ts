@@ -7,13 +7,16 @@ import {
 import type {
   AddMeaningLinkInput,
   LanguageKind,
+  LinkedMeaning,
   MeaningLink,
   MeaningRelation,
+  WordLink,
 } from "../../types/models";
 
 interface LinkRow {
   id: number;
   relation: MeaningRelation;
+  note: string | null;
   other_meaning_id: number;
   word_id: number;
   word_text: string;
@@ -24,10 +27,35 @@ interface LinkRow {
   language_kind: LanguageKind;
 }
 
+interface WordLinkRow {
+  id: number;
+  relation: MeaningRelation;
+  note: string | null;
+  a_id: number;
+  a_word_id: number;
+  a_word_text: string;
+  a_title: string;
+  a_language_id: number;
+  a_language_name: string;
+  a_language_color: string;
+  a_language_kind: LanguageKind;
+  a_created_at: string;
+  b_id: number;
+  b_word_id: number;
+  b_word_text: string;
+  b_title: string;
+  b_language_id: number;
+  b_language_name: string;
+  b_language_color: string;
+  b_language_kind: LanguageKind;
+  b_created_at: string;
+}
+
 const LINK_SELECT = `
   SELECT
     ml.id,
     ml.relation,
+    ml.note,
     CASE
       WHEN ml.meaning_a_id = $1 THEN ml.meaning_b_id
       ELSE ml.meaning_a_id
@@ -53,6 +81,7 @@ function mapLink(row: LinkRow): MeaningLink {
   return {
     id: row.id,
     relation: row.relation,
+    note: row.note ?? null,
     otherMeaning: {
       id: row.other_meaning_id,
       wordId: row.word_id,
@@ -64,6 +93,46 @@ function mapLink(row: LinkRow): MeaningLink {
       languageKind: row.language_kind,
     },
   };
+}
+
+function mapWordLink(row: WordLinkRow): WordLink {
+  const meaningA: LinkedMeaning = {
+    id: row.a_id,
+    wordId: row.a_word_id,
+    wordText: row.a_word_text,
+    title: row.a_title,
+    languageId: row.a_language_id,
+    languageName: row.a_language_name,
+    languageColor: row.a_language_color,
+    languageKind: row.a_language_kind,
+  };
+  const meaningB: LinkedMeaning = {
+    id: row.b_id,
+    wordId: row.b_word_id,
+    wordText: row.b_word_text,
+    title: row.b_title,
+    languageId: row.b_language_id,
+    languageName: row.b_language_name,
+    languageColor: row.b_language_color,
+    languageKind: row.b_language_kind,
+  };
+  // Preserve card creation order so LangA/LangB match the meaning cards left-to-right.
+  const aBeforeB =
+    row.a_created_at < row.b_created_at ||
+    (row.a_created_at === row.b_created_at && row.a_id <= row.b_id);
+
+  return {
+    id: row.id,
+    relation: row.relation,
+    note: row.note ?? null,
+    meaningA: aBeforeB ? meaningA : meaningB,
+    meaningB: aBeforeB ? meaningB : meaningA,
+  };
+}
+
+function normalizeNote(note: string | null | undefined): string | null {
+  const normalized = note?.trim() || null;
+  return normalized;
 }
 
 function assertRelation(relation: string): asserts relation is MeaningRelation {
@@ -104,13 +173,14 @@ export const linksRepository = {
     // the reverse order if a row is ever inserted by other code.
     const meaningAId = Math.min(input.meaningAId, input.meaningBId);
     const meaningBId = Math.max(input.meaningAId, input.meaningBId);
+    const note = normalizeNote(input.note);
 
     const database = await getDatabase();
     try {
       const result = await database.execute(
-        `INSERT INTO meaning_links (meaning_a_id, meaning_b_id, relation)
-         VALUES ($1, $2, $3)`,
-        [meaningAId, meaningBId, input.relation],
+        `INSERT INTO meaning_links (meaning_a_id, meaning_b_id, relation, note)
+         VALUES ($1, $2, $3, $4)`,
+        [meaningAId, meaningBId, input.relation, note],
       );
       if (result.lastInsertId === undefined) {
         throw new Error("SQLite did not return the new link id.");
@@ -155,6 +225,51 @@ export const linksRepository = {
       return rows.map(mapLink);
     } catch (error) {
       throw translateDatabaseError(error, `Could not list links for meaning #${meaningId}`);
+    }
+  },
+
+  /** Returns deduplicated links between meanings belonging to the same word. */
+  async listForWord(wordId: number): Promise<WordLink[]> {
+    assertId(wordId, "wordId");
+    const database = await getDatabase();
+    try {
+      const rows = await database.select<WordLinkRow[]>(
+        `SELECT
+           ml.id,
+           ml.relation,
+           ml.note,
+           ma.id AS a_id,
+           ma.word_id AS a_word_id,
+           wa.text AS a_word_text,
+           ma.title AS a_title,
+           la.id AS a_language_id,
+           la.name AS a_language_name,
+           la.color AS a_language_color,
+           la.kind AS a_language_kind,
+           ma.created_at AS a_created_at,
+           mb.id AS b_id,
+           mb.word_id AS b_word_id,
+           wb.text AS b_word_text,
+           mb.title AS b_title,
+           lb.id AS b_language_id,
+           lb.name AS b_language_name,
+           lb.color AS b_language_color,
+           lb.kind AS b_language_kind,
+           mb.created_at AS b_created_at
+         FROM meaning_links AS ml
+         JOIN meanings AS ma ON ma.id = ml.meaning_a_id
+         JOIN words AS wa ON wa.id = ma.word_id
+         JOIN languages AS la ON la.id = ma.language_id
+         JOIN meanings AS mb ON mb.id = ml.meaning_b_id
+         JOIN words AS wb ON wb.id = mb.word_id
+         JOIN languages AS lb ON lb.id = mb.language_id
+         WHERE ma.word_id = $1 AND mb.word_id = $1
+         ORDER BY ml.id ASC`,
+        [wordId],
+      );
+      return rows.map(mapWordLink);
+    } catch (error) {
+      throw translateDatabaseError(error, `Could not list links for word #${wordId}`);
     }
   },
 };

@@ -59,6 +59,8 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .app-shell {
+  container-type: inline-size;
+  container-name: app-shell;
   display: grid;
   grid-template-rows: 40px minmax(0, 1fr) 34px;
   height: 100%;

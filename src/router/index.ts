@@ -20,6 +20,11 @@ export const router = createRouter({
       component: () => import("../views/WordNewView.vue"),
     },
     {
+      path: "/word/:id/edit",
+      name: "word-edit",
+      component: () => import("../views/WordEditView.vue"),
+    },
+    {
       path: "/word/:id",
       name: "word-entry",
       component: () => import("../views/WordEntryView.vue"),
