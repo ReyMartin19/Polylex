@@ -1,0 +1,46 @@
+mod transaction;
+
+use tauri_plugin_sql::{Migration, MigrationKind};
+
+const INITIAL_SCHEMA: &str = include_str!("../../src/db/migrations/0001_initial.sql");
+const STARTER_LANGUAGES: &str = include_str!("../../src/db/migrations/0002_starter_languages.sql");
+const PRODUCTION_DATABASE: &str = "sqlite:polylex.db";
+const DEVELOPMENT_DATABASE: &str = "sqlite:polylex-dev.db";
+
+fn initial_migration() -> Migration {
+    Migration {
+        version: 1,
+        description: "create_polylex_schema",
+        sql: INITIAL_SCHEMA,
+        kind: MigrationKind::Up,
+    }
+}
+
+fn starter_languages_migration() -> Migration {
+    Migration {
+        version: 2,
+        description: "seed_starter_languages",
+        sql: STARTER_LANGUAGES,
+        kind: MigrationKind::Up,
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let sql = tauri_plugin_sql::Builder::default()
+        .add_migrations(
+            PRODUCTION_DATABASE,
+            vec![initial_migration(), starter_languages_migration()],
+        )
+        .add_migrations(
+            DEVELOPMENT_DATABASE,
+            vec![initial_migration(), starter_languages_migration()],
+        )
+        .build();
+
+    tauri::Builder::default()
+        .plugin(sql)
+        .invoke_handler(tauri::generate_handler![transaction::run_sql_transaction])
+        .run(tauri::generate_context!())
+        .expect("error while running Polylex");
+}

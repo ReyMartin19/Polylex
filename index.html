@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <script>
+      // Apply the cached theme before any stylesheet or app code runs so the
+      // first painted frame already has the right colors.
+      (function () {
+        try {
+          var theme = localStorage.getItem("polylex-theme");
+          if (theme === "dark" || theme === "light") {
+            document.documentElement.dataset.theme = theme;
+          }
+        } catch (error) {
+          // Storage can be unavailable; the dark default still applies.
+        }
+      })();
+    </script>
+    <style>
+      html {
+        background: #1a1d1b;
+      }
+      html[data-theme="light"] {
+        background: #eff2ed;
+      }
+    </style>
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Polylex — compare programming-language concepts side by side."
+    />
+    <title>Polylex</title>
+  </head>
+
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
