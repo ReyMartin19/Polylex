@@ -1,14 +1,22 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from "vue";
+import { onBeforeUnmount, onMounted, ref } from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
+import { appConfigDir } from "@tauri-apps/api/path";
 import AppSidebar from "./components/AppSidebar.vue";
+import DatabaseErrorState from "./components/DatabaseErrorState.vue";
 import StatusBar from "./components/StatusBar.vue";
 import TitleBar from "./components/TitleBar.vue";
+import ViewErrorBoundary from "./components/ViewErrorBoundary.vue";
+import { initializeDatabase } from "./db/bootstrap";
+import { errorMessage } from "./db/errors";
 import { useAppStore } from "./stores/app";
 
 const appStore = useAppStore();
 const route = useRoute();
 const router = useRouter();
+
+const dataFolder = ref<string | null>(null);
+const retrying = ref(false);
 
 function onWindowKeyDown(event: KeyboardEvent): void {
   if (
@@ -24,17 +32,47 @@ function onWindowKeyDown(event: KeyboardEvent): void {
     return;
   }
 
+  // The word editor owns Escape so it can run its unsaved-changes guard.
+  const editorRoutes = new Set(["word-new", "word-edit"]);
   if (
     event.key === "Escape" &&
     !event.defaultPrevented &&
-    route.name !== "library"
+    route.name !== "library" &&
+    !(typeof route.name === "string" && editorRoutes.has(route.name))
   ) {
     router.back();
   }
 }
 
+async function retryDatabase(): Promise<void> {
+  if (retrying.value) {
+    return;
+  }
+
+  retrying.value = true;
+  try {
+    await initializeDatabase();
+    await appStore.loadLanguages();
+    await appStore.loadTheme();
+    appStore.databaseError = null;
+  } catch (error) {
+    appStore.databaseError = errorMessage(error);
+    console.error("Polylex could not reopen its local database.", error);
+  } finally {
+    retrying.value = false;
+  }
+}
+
 onMounted(() => {
   window.addEventListener("keydown", onWindowKeyDown);
+
+  void appConfigDir()
+    .then((path) => {
+      dataFolder.value = path;
+    })
+    .catch(() => {
+      dataFolder.value = "%APPDATA%\\com.polylex.app";
+    });
 });
 
 onBeforeUnmount(() => {
@@ -43,17 +81,29 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="app-shell">
+  <div class="app-shell" :class="{ 'is-fatal': appStore.databaseError }">
     <TitleBar />
 
-    <div class="app-body">
-      <AppSidebar />
-      <main class="app-main">
-        <RouterView />
-      </main>
-    </div>
+    <DatabaseErrorState
+      v-if="appStore.databaseError"
+      :message="appStore.databaseError"
+      :data-folder="dataFolder"
+      :retrying="retrying"
+      @retry="retryDatabase"
+    />
 
-    <StatusBar />
+    <template v-else>
+      <div class="app-body">
+        <AppSidebar />
+        <main class="app-main">
+          <ViewErrorBoundary>
+            <RouterView />
+          </ViewErrorBoundary>
+        </main>
+      </div>
+
+      <StatusBar />
+    </template>
   </div>
 </template>
 
@@ -67,6 +117,10 @@ onBeforeUnmount(() => {
   min-height: 0;
   background: var(--surface-main);
   color: var(--text);
+}
+
+.app-shell.is-fatal {
+  grid-template-rows: 40px minmax(0, 1fr);
 }
 
 .app-body {

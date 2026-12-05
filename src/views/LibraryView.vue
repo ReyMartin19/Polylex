@@ -7,7 +7,7 @@ import LanguageChip from "../components/LanguageChip.vue";
 import KeyCap from "../components/KeyCap.vue";
 import { wordsRepository } from "../db/repositories";
 import { useAppStore } from "../stores/app";
-import type { WordSummary } from "../types/models";
+import type { WordLanguage, WordSummary } from "../types/models";
 
 type EmptyIcon = "library" | "search" | "filter";
 
@@ -36,6 +36,18 @@ const searchValue = computed({
 const countLabel = computed(
   () => `${words.value.length} ${words.value.length === 1 ? "word" : "words"}`,
 );
+
+const languageById = computed(() => {
+  const map = new Map<number, { name: string; color: string }>();
+  for (const language of appStore.languages) {
+    map.set(language.id, language);
+  }
+  return map;
+});
+
+function displayLanguage(language: WordLanguage): { name: string; color: string } {
+  return languageById.value.get(language.id) ?? language;
+}
 
 const isEmpty = computed(() => hasLoaded.value && words.value.length === 0);
 
@@ -364,8 +376,8 @@ onBeforeUnmount(() => {
                 <LanguageChip
                   v-for="language in word.languages"
                   :key="language.id"
-                  :name="language.name"
-                  :color="language.color"
+                  :name="displayLanguage(language).name"
+                  :color="displayLanguage(language).color"
                 />
               </span>
               <svg class="row-chevron" viewBox="0 0 16 16" aria-hidden="true">

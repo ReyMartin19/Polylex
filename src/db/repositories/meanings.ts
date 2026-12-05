@@ -6,12 +6,26 @@ import {
 } from "../errors";
 import type {
   CreateMeaningInput,
+  LanguageKind,
+  LinkedMeaning,
   Meaning,
   SqlStatement,
+  SqlValue,
   Tag,
   UpdateMeaningInput,
 } from "../../types/models";
 import { linksRepository } from "./links";
+
+interface SearchMeaningRow {
+  id: number;
+  word_id: number;
+  word_text: string;
+  title: string;
+  language_id: number;
+  language_name: string;
+  language_color: string;
+  language_kind: LanguageKind;
+}
 
 interface MeaningRow {
   id: number;
@@ -220,6 +234,91 @@ async function getMeaningByNaturalKey(
 }
 
 export const meaningsRepository = {
+  /**
+   * Searches saved meanings by word text, language name, or meaning title.
+   * Returns at most 20 results and excludes the supplied meaning ids.
+   */
+  async search(query: string, excludeIds: number[] = []): Promise<LinkedMeaning[]> {
+    const search = query.trim();
+    const database = await getDatabase();
+    const values: SqlValue[] = [];
+    const conditions: string[] = [];
+
+    const exclusions = excludeIds.filter(
+      (id) => Number.isInteger(id) && id > 0,
+    );
+    if (exclusions.length > 0) {
+      values.push(...exclusions);
+      const placeholders = exclusions.map((_, index) => `$${index + 1}`).join(", ");
+      conditions.push(`m.id NOT IN (${placeholders})`);
+    }
+
+    let orderBy = `w.text COLLATE NOCASE ASC,
+                   l.name COLLATE NOCASE ASC,
+                   m.title COLLATE NOCASE ASC,
+                   m.id ASC`;
+
+    if (search) {
+      const containsIndex = values.length + 1;
+      values.push(`%${search}%`);
+      const prefixIndex = values.length + 1;
+      values.push(`${search}%`);
+      const exactIndex = values.length + 1;
+      values.push(search);
+
+      conditions.push(`(
+        w.text LIKE $${containsIndex} COLLATE NOCASE
+        OR l.name LIKE $${containsIndex} COLLATE NOCASE
+        OR m.title LIKE $${containsIndex} COLLATE NOCASE
+      )`);
+
+      orderBy = `CASE
+                    WHEN w.text = $${exactIndex} COLLATE NOCASE THEN 0
+                    WHEN w.text LIKE $${prefixIndex} COLLATE NOCASE THEN 1
+                    WHEN w.text LIKE $${containsIndex} COLLATE NOCASE THEN 2
+                    ELSE 3
+                  END,
+                  w.text COLLATE NOCASE ASC,
+                  l.name COLLATE NOCASE ASC,
+                  m.title COLLATE NOCASE ASC,
+                  m.id ASC`;
+    }
+
+    try {
+      const rows = await database.select<SearchMeaningRow[]>(
+        `SELECT
+           m.id,
+           m.word_id,
+           w.text AS word_text,
+           m.title,
+           l.id AS language_id,
+           l.name AS language_name,
+           l.color AS language_color,
+           l.kind AS language_kind
+         FROM meanings AS m
+         JOIN words AS w ON w.id = m.word_id
+         JOIN languages AS l ON l.id = m.language_id
+         WHERE ${conditions.length > 0 ? conditions.join(" AND ") : "1 = 1"}
+         ORDER BY ${orderBy}
+         LIMIT 20`,
+        values,
+      );
+
+      return rows.map((row) => ({
+        id: row.id,
+        wordId: row.word_id,
+        wordText: row.word_text,
+        title: row.title,
+        languageId: row.language_id,
+        languageName: row.language_name,
+        languageColor: row.language_color,
+        languageKind: row.language_kind,
+      }));
+    } catch (error) {
+      throw translateDatabaseError(error, "Could not search meanings");
+    }
+  },
+
   async create(wordId: number, input: CreateMeaningInput): Promise<Meaning> {
     assertId(wordId, "wordId");
     assertId(input.languageId, "languageId");

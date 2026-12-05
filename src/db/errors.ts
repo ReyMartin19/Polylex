@@ -29,6 +29,16 @@ export class ValidationError extends RepositoryError {
   }
 }
 
+export class DuplicateWordError extends RepositoryError {
+  readonly wordText: string;
+
+  constructor(wordText: string) {
+    super(`\u201C${wordText}\u201D is already in your library.`);
+    this.name = "DuplicateWordError";
+    this.wordText = wordText;
+  }
+}
+
 export class LanguageInUseError extends RepositoryError {
   readonly languageId: number;
   readonly meaningCount: number;

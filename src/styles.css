@@ -26,6 +26,7 @@
   /* Controls */
   --danger: #ffaaa2;
   --on-danger: #2a0f0d;
+  --on-swatch: #14231b;
   --scrim: rgba(8, 10, 9, 0.72);
 
   /* Code syntax */
@@ -77,6 +78,7 @@
 
   --danger: #b4233a;
   --on-danger: #ffffff;
+  --on-swatch: #14231b;
   --scrim: rgba(8, 10, 9, 0.45);
 
   --code-text: #2d526b;
@@ -164,4 +166,16 @@ code {
 ::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--text-muted) 55%, transparent);
   background-clip: content-box;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+  }
 }

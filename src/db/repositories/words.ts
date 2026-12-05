@@ -1,12 +1,15 @@
 import { getDatabase, runInTransaction } from "../client";
 import {
+  DuplicateWordError,
   NotFoundError,
   ValidationError,
+  errorMessage,
   translateDatabaseError,
 } from "../errors";
 import type {
   CreateWordInput,
   SaveMeaningInput,
+  SaveMeaningLinkInput,
   SaveWordInput,
   SqlStatement,
   SqlValue,
@@ -65,6 +68,9 @@ function assertWordKind(kind: string): asserts kind is WordKind {
 }
 
 function normalizeMeaning(input: SaveMeaningInput) {
+  if (input.id !== undefined) {
+    assertId(input.id, "meaningId");
+  }
   assertId(input.languageId, "languageId");
   const title = input.title.trim();
   if (!title) {
@@ -72,6 +78,7 @@ function normalizeMeaning(input: SaveMeaningInput) {
   }
   const gotcha = input.gotcha?.trim() || null;
   return {
+    id: input.id,
     languageId: input.languageId,
     title,
     description: input.description,
@@ -82,6 +89,17 @@ function normalizeMeaning(input: SaveMeaningInput) {
   };
 }
 
+function assertRelation(relation: string): asserts relation is "confused_with" | "similar_to" {
+  if (relation !== "confused_with" && relation !== "similar_to") {
+    throw new ValidationError("Link relation must be 'confused_with' or 'similar_to'.");
+  }
+}
+
+/**
+ * Appends link upserts for one save. Both sides of a link are resolved to real
+ * meaning ids: existing/new form meanings by id or word + language, and targets
+ * by id or (for seed data) same-word language.
+ */
 function appendLinkStatements(
   statements: SqlStatement[],
   wordText: string,
@@ -91,54 +109,120 @@ function appendLinkStatements(
   const languageIds = new Set(meanings.map((meaning) => meaning.languageId));
   const seen = new Map<string, string>();
 
-  for (const input of inputs) {
+  function idExpression(
+    identity: "source" | "target",
+    meaning: ReturnType<typeof normalizeMeaning> | null,
+    link: SaveMeaningLinkInput,
+  ): { sql: string; values: SqlValue[] } {
+    const prefix = identity === "source" ? "source" : "target";
+    if (meaning?.id !== undefined) {
+      return { sql: `$${prefix}Id`, values: [meaning.id] };
+    }
+
+    if (identity === "target" && link.targetMeaningId !== undefined) {
+      return { sql: `$${prefix}Id`, values: [link.targetMeaningId] };
+    }
+
+    const languageId =
+      identity === "source" ? meaning?.languageId : link.languageId;
+    if (languageId === undefined) {
+      throw new ValidationError("A link target is missing.");
+    }
+    assertId(languageId, "link languageId");
+    if (!languageIds.has(languageId)) {
+      throw new ValidationError(
+        "A saved word can only link meanings that are part of the same word.",
+      );
+    }
+
+    return {
+      sql: `(SELECT target_meaning.id
+             FROM meanings AS target_meaning
+             JOIN words AS target_word ON target_word.id = target_meaning.word_id
+             WHERE target_word.text = $${prefix}Word COLLATE NOCASE
+               AND target_meaning.language_id = $${prefix}Language)`,
+      values: [wordText, languageId],
+    };
+  }
+
+  for (let index = 0; index < inputs.length; index += 1) {
+    const input = inputs[index];
+    const sourceMeaning = meanings[index];
+
     for (const link of input.links ?? []) {
-      assertId(link.languageId, "link languageId");
-      if (!languageIds.has(link.languageId)) {
-        throw new ValidationError(
-          "A saved word can only link meanings that are part of the same word.",
-        );
-      }
-      if (link.languageId === input.languageId) {
-        throw new ValidationError("A meaning cannot be linked to itself.");
-      }
-      if (link.relation !== "confused_with" && link.relation !== "similar_to") {
-        throw new ValidationError(
-          "Link relation must be 'confused_with' or 'similar_to'.",
-        );
+      assertRelation(link.relation);
+
+      let targetMeaning: ReturnType<typeof normalizeMeaning> | null = null;
+      let targetIdentity: string;
+
+      if (link.targetMeaningId !== undefined) {
+        assertId(link.targetMeaningId, "link targetMeaningId");
+        if (sourceMeaning.id !== undefined && sourceMeaning.id === link.targetMeaningId) {
+          throw new ValidationError("A meaning cannot be linked to itself.");
+        }
+        targetIdentity = `m:${link.targetMeaningId}`;
+      } else {
+        if (link.languageId === undefined) {
+          throw new ValidationError("A link needs a target meaning or language.");
+        }
+        assertId(link.languageId, "link languageId");
+        if (link.languageId === sourceMeaning.languageId) {
+          throw new ValidationError("A meaning cannot be linked to itself.");
+        }
+        if (!languageIds.has(link.languageId)) {
+          throw new ValidationError(
+            "A saved word can only link meanings that are part of the same word.",
+          );
+        }
+        targetMeaning = meanings.find(
+          (meaning) => meaning.languageId === link.languageId,
+        ) ?? null;
+        targetIdentity = targetMeaning?.id !== undefined
+          ? `m:${targetMeaning.id}`
+          : `l:${link.languageId}`;
       }
 
-      const low = Math.min(input.languageId, link.languageId);
-      const high = Math.max(input.languageId, link.languageId);
-      const key = `${low}:${high}`;
-      const existingRelation = seen.get(key);
+      const sourceIdentity = sourceMeaning.id !== undefined
+        ? `m:${sourceMeaning.id}`
+        : `l:${sourceMeaning.languageId}`;
+      const pairKey = [sourceIdentity, targetIdentity].sort().join("|");
+      const existingRelation = seen.get(pairKey);
       if (existingRelation && existingRelation !== link.relation) {
         throw new ValidationError("The same meaning pair cannot have two relations.");
       }
       if (existingRelation) {
         continue;
       }
-      seen.set(key, link.relation);
+      seen.set(pairKey, link.relation);
       const note = link.note?.trim() || null;
 
-      // Scalar subqueries resolve the meaning ids now that every meaning insert
-      // has been queued before this statement.
+      const source = idExpression("source", sourceMeaning, link);
+      const target = idExpression("target", targetMeaning, link);
+      // Each expression uses distinct parameter names; rewrite them to the
+      // numbered placeholders expected by SQLite.
+      const values: SqlValue[] = [];
+      function bind(expression: { sql: string; values: SqlValue[] }): string {
+        return expression.sql.replace(/\$[a-zA-Z]+/g, () => {
+          const position = values.length + 1;
+          if (expression.values.length > 0) {
+            values.push(expression.values.shift() as SqlValue);
+          }
+          return `$${position}`;
+        });
+      }
+
+      const sourceSql = bind(source);
+      const targetSql = bind(target);
+      const relationPosition = values.length + 1;
+      values.push(link.relation);
+      const notePosition = values.length + 1;
+      values.push(note);
+
       statements.push({
         sql: `INSERT INTO meaning_links (meaning_a_id, meaning_b_id, relation, note)
-              VALUES (
-                (SELECT m.id
-                 FROM meanings AS m
-                 JOIN words AS w ON w.id = m.word_id
-                 WHERE w.text = $1 COLLATE NOCASE AND m.language_id = $2),
-                (SELECT m.id
-                 FROM meanings AS m
-                 JOIN words AS w ON w.id = m.word_id
-                 WHERE w.text = $1 COLLATE NOCASE AND m.language_id = $3),
-                $4,
-                $5
-              )
+              VALUES (${sourceSql}, ${targetSql}, $${relationPosition}, $${notePosition})
               ON CONFLICT DO NOTHING`,
-        values: [wordText, low, high, link.relation, note],
+        values,
       });
     }
   }
@@ -191,6 +275,10 @@ function buildUpdateWordStatements(wordId: number, input: SaveWordInput): SqlSta
   const text = normalizeWordText(input.text);
   assertWordKind(input.kind);
   const meanings = input.meanings.map(normalizeMeaning);
+  if (meanings.length === 0) {
+    throw new ValidationError("A word needs at least one meaning.");
+  }
+
   const statements: SqlStatement[] = [
     {
       sql: `UPDATE words
@@ -202,45 +290,94 @@ function buildUpdateWordStatements(wordId: number, input: SaveWordInput): SqlSta
     },
   ];
 
+  // Existing meanings omitted from the form are deleted first. Deleting by id
+  // (not by language) also lets a survivor reuse the removed meaning's
+  // language without tripping the (word_id, language_id) unique constraint.
+  const survivorIds = meanings
+    .map((meaning) => meaning.id)
+    .filter((id): id is number => id !== undefined);
+  statements.push(
+    survivorIds.length > 0
+      ? {
+          sql: `DELETE FROM meanings
+                WHERE word_id = $1
+                  AND id NOT IN (${survivorIds
+                    .map((_, index) => `$${index + 2}`)
+                    .join(", ")})`,
+          values: [wordId, ...survivorIds],
+        }
+      : {
+          sql: `DELETE FROM meanings WHERE word_id = $1`,
+          values: [wordId],
+        },
+  );
+
   for (const meaning of meanings) {
-    statements.push({
-      sql: `INSERT INTO meanings
-              (word_id, language_id, title, description, example, gotcha)
-            VALUES ($1, $2, $3, $4, $5, $6)
-            ON CONFLICT (word_id, language_id) DO UPDATE SET
-              title = excluded.title,
-              description = excluded.description,
-              example = excluded.example,
-              gotcha = excluded.gotcha,
-              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
-      values: [
-        wordId,
-        meaning.languageId,
-        meaning.title,
-        meaning.description,
-        meaning.example,
-        meaning.gotcha,
-      ],
-    });
+    if (meaning.id !== undefined) {
+      statements.push({
+        sql: `UPDATE meanings
+              SET language_id = $1,
+                  title = $2,
+                  description = $3,
+                  example = $4,
+                  gotcha = $5,
+                  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+              WHERE id = $6 AND word_id = $7`,
+        values: [
+          meaning.languageId,
+          meaning.title,
+          meaning.description,
+          meaning.example,
+          meaning.gotcha,
+          meaning.id,
+          wordId,
+        ],
+      });
+    } else {
+      statements.push({
+        sql: `INSERT INTO meanings
+                (word_id, language_id, title, description, example, gotcha)
+              VALUES ($1, $2, $3, $4, $5, $6)`,
+        values: [
+          wordId,
+          meaning.languageId,
+          meaning.title,
+          meaning.description,
+          meaning.example,
+          meaning.gotcha,
+        ],
+      });
+    }
   }
 
   for (const meaning of meanings) {
-    if (meaning.hasTags) {
-      statements.push({
-        sql: `DELETE FROM meaning_tags
-              WHERE meaning_id = (
-                SELECT id FROM meanings
-                WHERE word_id = $1 AND language_id = $2
-              )`,
-        values: [wordId, meaning.languageId],
-      });
-      appendTagStatements(
-        statements,
-        { wordText: text, languageId: meaning.languageId },
-        meaning.tags,
-      );
+    if (!meaning.hasTags) {
+      continue;
     }
+    statements.push({
+      sql: `DELETE FROM meaning_tags
+            WHERE meaning_id = (
+              SELECT id FROM meanings
+              WHERE word_id = $1 AND language_id = $2
+            )`,
+      values: [wordId, meaning.languageId],
+    });
+    appendTagStatements(
+      statements,
+      { wordText: text, languageId: meaning.languageId },
+      meaning.tags,
+    );
   }
+
+  // Links are synced, not appended: remove every link touching this word and
+  // reinsert the links still present in the form (including links loaded from
+  // the other side of a saved relationship).
+  statements.push({
+    sql: `DELETE FROM meaning_links
+          WHERE meaning_a_id IN (SELECT id FROM meanings WHERE word_id = $1)
+             OR meaning_b_id IN (SELECT id FROM meanings WHERE word_id = $1)`,
+    values: [wordId],
+  });
 
   appendLinkStatements(statements, text, meanings, input.meanings);
   return statements;
@@ -266,6 +403,32 @@ async function getWordRow(id: number): Promise<WordRow> {
     throw new NotFoundError(`Word #${id} was not found.`);
   }
   return rows[0];
+}
+
+function translateWordSaveError(
+  error: unknown,
+  wordText: string,
+  fallback: string,
+): Error {
+  if (error instanceof NotFoundError || error instanceof ValidationError) {
+    return error;
+  }
+
+  const message = errorMessage(error).toLowerCase();
+  if (message.includes("unique constraint failed") && message.includes("words.text")) {
+    return new DuplicateWordError(wordText);
+  }
+
+  return translateDatabaseError(error, fallback);
+}
+
+async function loadMeaningIdsForWord(wordId: number): Promise<Set<number>> {
+  const database = await getDatabase();
+  const rows = await database.select<{ id: number }[]>(
+    `SELECT id FROM meanings WHERE word_id = $1`,
+    [wordId],
+  );
+  return new Set(rows.map((row) => row.id));
 }
 
 async function loadLanguagesForWords(
@@ -383,6 +546,24 @@ export const wordsRepository = {
     }
   },
 
+  /** Case-insensitive exact-text lookup used by the editor's duplicate check. */
+  async findByText(text: string): Promise<{ id: number; text: string } | null> {
+    const normalized = text.trim();
+    if (!normalized) {
+      return null;
+    }
+    const database = await getDatabase();
+    try {
+      const rows = await database.select<{ id: number; text: string }[]>(
+        `SELECT id, text FROM words WHERE text = $1 COLLATE NOCASE LIMIT 1`,
+        [normalized],
+      );
+      return rows[0] ?? null;
+    } catch (error) {
+      throw translateDatabaseError(error, `Could not look up word "${normalized}"`);
+    }
+  },
+
   async create(input: CreateWordInput): Promise<WordDetail> {
     const text = normalizeWordText(input.text);
     assertWordKind(input.kind);
@@ -436,6 +617,7 @@ export const wordsRepository = {
    */
   async createWithMeanings(input: SaveWordInput): Promise<WordDetail> {
     const statements = buildCreateWordStatements(input);
+    const wordText = input.text.trim();
     try {
       const results = await runInTransaction(statements);
       const wordId = results[0]?.lastInsertId;
@@ -444,18 +626,33 @@ export const wordsRepository = {
       }
       return await this.get(wordId);
     } catch (error) {
-      throw translateDatabaseError(error, `Could not save word "${input.text}"`);
+      throw translateWordSaveError(
+        error,
+        wordText,
+        `Could not save word "${wordText}"`,
+      );
     }
   },
 
   /**
-   * Updates the word fields and upserts the supplied meanings/tags atomically.
-   * Meanings omitted from the input are left untouched.
+   * Updates the word fields and syncs all supplied meanings, tags, and links
+   * atomically. Meanings omitted from the input are deleted.
    */
   async updateWithMeanings(id: number, input: SaveWordInput): Promise<WordDetail> {
     assertId(id, "wordId");
     await getWordRow(id);
+
+    const existingMeaningIds = await loadMeaningIdsForWord(id);
+    for (const meaning of input.meanings) {
+      if (meaning.id !== undefined && !existingMeaningIds.has(meaning.id)) {
+        throw new ValidationError(
+          `Meaning #${meaning.id} does not belong to word #${id}.`,
+        );
+      }
+    }
+
     const statements = buildUpdateWordStatements(id, input);
+    const wordText = input.text.trim();
 
     try {
       const results = await runInTransaction(statements);
@@ -464,10 +661,11 @@ export const wordsRepository = {
       }
       return await this.get(id);
     } catch (error) {
-      if (error instanceof NotFoundError) {
-        throw error;
-      }
-      throw translateDatabaseError(error, `Could not save word #${id}`);
+      throw translateWordSaveError(
+        error,
+        wordText,
+        `Could not save word #${id}`,
+      );
     }
   },
 

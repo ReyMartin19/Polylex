@@ -29,6 +29,7 @@ export const useAppStore = defineStore("app", {
   state: () => ({
     theme: readCachedTheme() ?? ("dark" as Theme),
     themeLoaded: false,
+    databaseError: null as string | null,
     languages: [] as LanguageWithMeaningCount[],
     languagesLoaded: false,
     selectedLanguageId: null as number | null,
@@ -51,6 +52,10 @@ export const useAppStore = defineStore("app", {
       this.theme = theme;
       applyThemeToDocument(theme);
       cacheTheme(theme);
+    },
+
+    applyCachedTheme(): void {
+      this.applyTheme(readCachedTheme() ?? "dark");
     },
 
     async loadTheme(): Promise<void> {

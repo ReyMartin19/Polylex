@@ -6,6 +6,7 @@ import "@fontsource/ibm-plex-mono/latin-400.css";
 import App from "./App.vue";
 import { router } from "./router";
 import { initializeDatabase } from "./db/bootstrap";
+import { errorMessage } from "./db/errors";
 import { useAppStore } from "./stores/app";
 import "./styles.css";
 
@@ -20,18 +21,17 @@ async function bootstrap(): Promise<void> {
 
   try {
     await initializeDatabase();
-  } catch (error) {
-    console.error("Polylex could not initialize its local database.", error);
-  }
-
-  try {
     await appStore.loadLanguages();
   } catch (error) {
-    console.error("Polylex could not load the language list.", error);
+    appStore.databaseError = errorMessage(error);
+    appStore.applyCachedTheme();
+    console.error("Polylex could not initialize its local database.", error);
+    app.mount("#app");
+    return;
   }
 
-  // Both the stored theme and the language list are resolved before mount so
-  // the first rendered frame uses the correct theme and data.
+  // The stored theme is resolved before mount so the first rendered frame uses
+  // the correct theme.
   await appStore.loadTheme();
   app.mount("#app");
 }

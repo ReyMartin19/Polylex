@@ -140,14 +140,23 @@ export interface UpdateMeaningInput {
   tags?: string[];
 }
 
-/** A link to another meaning of the same word, keyed by that meaning's language. */
+/**
+ * A link from a saved or new meaning to another saved meaning.
+ *
+ * `targetMeaningId` is the normal editor path and may point at any saved
+ * meaning, including one in another word. `languageId` remains supported for
+ * seed data and describes a target meaning in the same word.
+ */
 export interface SaveMeaningLinkInput {
-  languageId: number;
+  targetMeaningId?: number;
+  languageId?: number;
   relation: MeaningRelation;
   note?: string | null;
 }
 
 export interface SaveMeaningInput {
+  /** Existing meaning id when editing; omit to create a new meaning. */
+  id?: number;
   languageId: number;
   title: string;
   description: string;

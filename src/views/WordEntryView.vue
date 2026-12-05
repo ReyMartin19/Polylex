@@ -61,6 +61,10 @@ function themedColor(color: string): string {
   return themedLanguageColor(color, appStore.theme);
 }
 
+function languageNameFor(languageId: number, fallback: string): string {
+  return languagesById.value.get(languageId)?.name ?? fallback;
+}
+
 function hasConfusedLink(meaning: Meaning): boolean {
   return meaning.links.some((link) => link.relation === "confused_with");
 }
@@ -69,7 +73,7 @@ function linkSummary(link: WordLink): string {
   if (link.note) {
     return link.note;
   }
-  return `${link.meaningA.languageName}: ${link.meaningA.title} · ${link.meaningB.languageName}: ${link.meaningB.title}`;
+  return `${languageNameFor(link.meaningA.languageId, link.meaningA.languageName)}: ${link.meaningA.title} \u00B7 ${languageNameFor(link.meaningB.languageId, link.meaningB.languageName)}: ${link.meaningB.title}`;
 }
 
 function linkTooltip(meaning: Meaning): string {
@@ -79,10 +83,10 @@ function linkTooltip(meaning: Meaning): string {
   return meaning.links
     .map((link) =>
       link.relation === "confused_with"
-        ? `Easily confused with ${link.otherMeaning.languageName}`
-        : `Similar to ${link.otherMeaning.languageName}`,
+        ? `Easily confused with ${languageNameFor(link.otherMeaning.languageId, link.otherMeaning.languageName)}`
+        : `Similar to ${languageNameFor(link.otherMeaning.languageId, link.otherMeaning.languageName)}`,
     )
-    .join(" · ");
+    .join(" \u00B7 ");
 }
 
 function openDeleteModal(): void {
@@ -253,7 +257,9 @@ watch(
           </div>
 
           <span class="banner-pair">
-            {{ link.meaningA.languageName }} &harr; {{ link.meaningB.languageName }}
+            {{ languageNameFor(link.meaningA.languageId, link.meaningA.languageName) }}
+            &harr;
+            {{ languageNameFor(link.meaningB.languageId, link.meaningB.languageName) }}
           </span>
         </div>
       </div>
