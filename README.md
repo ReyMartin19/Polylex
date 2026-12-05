@@ -2,90 +2,77 @@
 
 Polylex is a local-first Windows desktop reference for comparing how the same
 word, symbol, or operator is used across programming languages and frameworks.
-Each word can hold one meaning per language, with descriptions, code examples,
-gotchas, tags, and links between related meanings. Everything is stored in a
-local SQLite database; there is no account or network dependency.
+Each word can hold one meaning per language, with a description, code example,
+gotcha, tags, and links between related meanings. Everything is stored in a
+local SQLite database; there is no account and no network dependency.
 
 Built with Tauri v2, Vue 3, TypeScript, Vite, and the Tauri SQL plugin.
 
-## Prerequisites (Windows)
+## Features
+
+- **Library:** live search across words and meanings, a language/framework
+  filter, and keyboard navigation
+- **Compare view:** a word's meanings side by side, with syntax-highlighted
+  examples, gotcha notes, tags, and "Easily confused" / "Similar to" banners
+- **Editor:** add or edit a word with several meanings, tags, and links between
+  meanings, with validation and an unsaved-changes guard
+- **Languages and frameworks:** create, rename, recolor, and delete them in
+  Settings
+- **Themes:** dark by default, with a light mode that is remembered between runs
+- **Offline:** all data stays on your machine
+
+## Install (Windows)
+
+1. Run `Polylex_<version>_x64-setup.exe`. It installs for the current Windows
+   user only and does not need admin rights.
+2. The installer is not code-signed, so Windows SmartScreen may show "Windows
+   protected your PC". Choose **More info**, then **Run anyway**.
+3. Start Polylex from the Start Menu. To remove it, use Windows Settings >
+   Apps > Installed apps. Uninstalling keeps your library (see Databases).
+
+## Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| `Ctrl+K` | Focus the search box (from anywhere) |
+| `Up` / `Down` | Move through the result list |
+| `Enter` | Open the selected word |
+| `Esc` | Clear the search, close a dialog, or go back |
+| `Ctrl+S` | Save in the word editor |
+
+## Prerequisites (Windows, for development)
 
 - Node.js 20+ and npm
 - Rust stable with the `x86_64-pc-windows-msvc` toolchain
 - Visual Studio C++ Build Tools with the **Desktop development with C++**
   workload
-- Microsoft Edge WebView2 Runtime
+- Microsoft Edge WebView2 Runtime (already included in Windows 11)
 
-## Commands
-
-Install dependencies and start the desktop app in development:
+## Development
 
 ```powershell
-cd C:\Users\Rey\Projects\Rust\polylex
+cd polylex
 npm install
-npm run dev
-```
-
-`npm run dev` only starts Vite. To run the Tauri window against it, use:
-
-```powershell
 npm run tauri dev
 ```
 
-Checks and builds:
+`npm run dev` starts only the Vite frontend in a browser tab, without the
+database or window features. Use `npm run tauri dev` for the real app.
+
+Checks:
 
 ```powershell
 npm run typecheck          # Vue + TypeScript checking
 npm run check:rust         # cargo check for the Tauri backend
 npm run build              # typecheck and production frontend build
-npm run tauri build        # production desktop bundle
-```
-
-For a faster debug build without installers:
-
-```powershell
-npm run tauri build -- --debug --no-bundle
-```
-
-Rust formatting:
-
-```powershell
 cargo fmt --manifest-path src-tauri\Cargo.toml -- --check
 ```
 
-## Databases
+## Notes
 
-The app keeps its SQLite files in the Tauri app config directory
-(`%APPDATA%\com.polylex.app` on Windows):
-
-| File | Used by |
-| --- | --- |
-| `polylex.db` | Production builds |
-| `polylex-dev.db` | Development builds (`npm run tauri dev`) |
-
-Development builds seed a small sample library when the dev database is empty.
-Production builds start with the six starter languages and no saved words. The
-two files are separate so development data can never leak into a production
-build.
-
-## Project structure
-
-```text
-polylex/
-  src/
-    components/        Reusable UI: shell, chips, dialogs, error states
-    db/
-      migrations/      SQL schema and starter-language migrations
-      repositories/    Typed data access for words, languages, links, tags
-      bootstrap.ts     Database startup and dev-only seeding
-    lib/               Language colors and syntax highlighting helpers
-    router/            Hash-history routes
-    stores/            Pinia app state (theme, filters, selection)
-    views/             Library, word entry/editor, Settings, not-found
-    App.vue            Window shell and app-level error handling
-    styles.css         Dark/light design tokens and global styles
-  src-tauri/
-    src/               Rust entry point and transaction command
-    capabilities/      Tauri permissions for the main window
-  screenshots/         Local verification screenshots (not committed)
-```
+- A pair of meanings can have one relationship ("Similar to" or "Easily
+  confused with"). Several relationships between the same two meanings would
+  need a schema change.
+- The Tauri identifier `com.polylex.app` ends in `.app`, so Tauri prints a
+  warning about macOS bundles. It is harmless because the app targets Windows
+  only.
