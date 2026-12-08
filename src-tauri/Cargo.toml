@@ -1,6 +1,6 @@
 [package]
 name = "polylex"
-version = "0.2.0"
+version = "0.3.0"
 description = "A local-first dictionary for comparing programming-language concepts"
 authors = ["Polylex"]
 edition = "2024"
