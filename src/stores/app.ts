@@ -33,7 +33,6 @@ export const useAppStore = defineStore("app", {
     themeLoaded: false,
     databaseError: null as string | null,
     languages: [] as LanguageWithMeaningCount[],
-    languagesLoaded: false,
     activeSection: "library" as AppSection,
     selectedLanguageId: null as number | null,
     searchQuery: "",
@@ -130,21 +129,16 @@ export const useAppStore = defineStore("app", {
     },
 
     async loadLanguages(): Promise<void> {
-      this.languagesLoaded = false;
-      try {
-        this.languages = await languagesRepository.list("all");
-        const ids = new Set(this.languages.map((language) => language.id));
+      this.languages = await languagesRepository.list("all");
+      const ids = new Set(this.languages.map((language) => language.id));
 
-        if (this.selectedLanguageId !== null && !ids.has(this.selectedLanguageId)) {
-          this.selectedLanguageId = null;
-          this.selectedWordId = null;
-        }
-        if (this.commandsLanguageId !== null && !ids.has(this.commandsLanguageId)) {
-          this.commandsLanguageId = null;
-          this.selectedCommandId = null;
-        }
-      } finally {
-        this.languagesLoaded = true;
+      if (this.selectedLanguageId !== null && !ids.has(this.selectedLanguageId)) {
+        this.selectedLanguageId = null;
+        this.selectedWordId = null;
+      }
+      if (this.commandsLanguageId !== null && !ids.has(this.commandsLanguageId)) {
+        this.commandsLanguageId = null;
+        this.selectedCommandId = null;
       }
     },
 
@@ -183,6 +177,22 @@ export const useAppStore = defineStore("app", {
       }
       this.selectedLanguageId = languageId;
       this.selectedWordId = null;
+    },
+
+    setLibraryLanguageFilter(languageId: number): void {
+      if (!this.languages.some((language) => language.id === languageId)) {
+        return;
+      }
+      this.selectedLanguageId = languageId;
+      this.selectedWordId = null;
+    },
+
+    setCommandsLanguageFilter(languageId: number): void {
+      if (!this.languages.some((language) => language.id === languageId)) {
+        return;
+      }
+      this.commandsLanguageId = languageId;
+      this.selectedCommandId = null;
     },
 
     clearLanguageFilter(): void {

@@ -1,56 +1,15 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { RouterLink, useRoute, useRouter } from "vue-router";
-import { useAppStore } from "../stores/app";
-import { themedLanguageColor } from "../lib/languageColor";
-import type { LanguageWithMeaningCount } from "../types/models";
+import { RouterLink, useRoute } from "vue-router";
 import ThemeControl from "./ThemeControl.vue";
 
-const appStore = useAppStore();
 const route = useRoute();
-const router = useRouter();
-
-const isCommands = computed(() => appStore.activeSection === "commands");
-
-// Commands can use languages, frameworks, and tools; the Library only ever
-// shows languages and frameworks.
-const sidebarLanguages = computed(() =>
-  isCommands.value ? appStore.languages : appStore.libraryLanguages,
-);
-
-const languagesLabel = computed(() =>
-  isCommands.value ? "Languages & tools" : "Languages",
-);
 
 // The list and its placeholder routes are flat siblings, so RouterLink's
 // record matching cannot keep Commands active on /commands/new or /commands/:id.
 const commandsLinkActive = computed(
   () => route.path === "/commands" || route.path.startsWith("/commands/"),
 );
-
-function languageColor(language: LanguageWithMeaningCount): string {
-  return themedLanguageColor(language.color, appStore.theme);
-}
-
-function activeLanguageId(): number | null {
-  return isCommands.value ? appStore.commandsLanguageId : appStore.selectedLanguageId;
-}
-
-function languageCount(language: LanguageWithMeaningCount): number {
-  return isCommands.value ? language.commandCount : language.meaningCount;
-}
-
-function selectLanguage(language: LanguageWithMeaningCount): void {
-  if (activeLanguageId() === language.id) {
-    appStore.clearLanguageFilter();
-  } else {
-    appStore.setLanguageFilter(language.id);
-  }
-
-  if (isCommands.value && route.name !== "commands") {
-    void router.push({ name: "commands" });
-  }
-}
 </script>
 
 <template>
@@ -89,6 +48,20 @@ function selectLanguage(language: LanguageWithMeaningCount): void {
         </RouterLink>
 
         <RouterLink
+          to="/languages"
+          class="nav-item"
+          exact-active-class="is-active"
+          title="Languages &amp; Tools"
+          aria-label="Languages &amp; Tools"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M2.5 2.6h4.7l6.3 6.3-4.7 4.7L2.5 7.3V2.6Z" />
+            <circle cx="5.3" cy="5.4" r="0.9" />
+          </svg>
+          <span class="nav-label">Languages &amp; Tools</span>
+        </RouterLink>
+
+        <RouterLink
           to="/settings"
           class="nav-item"
           exact-active-class="is-active"
@@ -104,40 +77,6 @@ function selectLanguage(language: LanguageWithMeaningCount): void {
           <span class="nav-label">Settings</span>
         </RouterLink>
       </nav>
-
-      <p class="section-label languages-label">{{ languagesLabel }}</p>
-
-      <ul class="language-list">
-        <li v-for="language in sidebarLanguages" :key="language.id">
-          <button
-            type="button"
-            class="language-row"
-            :class="{ 'is-active': activeLanguageId() === language.id }"
-            :aria-pressed="activeLanguageId() === language.id"
-            @click="selectLanguage(language)"
-          >
-            <span
-              class="language-dot"
-              :style="{ background: languageColor(language) }"
-              aria-hidden="true"
-            />
-            <span
-              class="language-name"
-              :style="{ color: languageColor(language) }"
-            >
-              {{ language.name }}
-            </span>
-            <span class="language-count">{{ languageCount(language) }}</span>
-          </button>
-        </li>
-      </ul>
-
-      <p
-        v-if="appStore.languagesLoaded && sidebarLanguages.length === 0"
-        class="empty-languages"
-      >
-        {{ isCommands ? "No categories yet" : "No languages yet" }}
-      </p>
     </div>
 
     <div class="sidebar-footer">
@@ -174,10 +113,6 @@ function selectLanguage(language: LanguageWithMeaningCount): void {
   letter-spacing: 0.09em;
   line-height: 1.2;
   text-transform: uppercase;
-}
-
-.languages-label {
-  margin-top: 25px;
 }
 
 .nav-list {
@@ -222,66 +157,6 @@ function selectLanguage(language: LanguageWithMeaningCount): void {
   stroke-linejoin: round;
 }
 
-.language-list {
-  display: grid;
-  gap: 1px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.language-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: var(--radius-nav);
-  text-align: left;
-  transition: background-color 120ms ease;
-}
-
-.language-row:hover {
-  background: color-mix(in srgb, var(--text) 6%, transparent);
-}
-
-.language-row.is-active {
-  background: var(--accent-subtle);
-}
-
-.language-dot {
-  flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-}
-
-.language-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  font-size: 12.5px;
-  line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.language-count {
-  flex: 0 0 auto;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1;
-}
-
-.empty-languages {
-  margin: 2px 0 0;
-  padding: 0 8px;
-  color: var(--text-muted);
-  font-size: 11.5px;
-}
-
 .sidebar-footer {
   flex: 0 0 auto;
 }
@@ -300,9 +175,7 @@ function selectLanguage(language: LanguageWithMeaningCount): void {
   }
 
   .section-label,
-  .nav-label,
-  .language-list,
-  .empty-languages {
+  .nav-label {
     display: none;
   }
 

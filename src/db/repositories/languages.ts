@@ -91,6 +91,42 @@ async function countMeanings(languageId: number): Promise<number> {
   return Number(rows[0]?.meaning_count ?? 0);
 }
 
+async function listLanguages(where: string): Promise<LanguageWithMeaningCount[]> {
+  const database = await getDatabase();
+  try {
+    const rows = await database.select<LanguageRow[]>(
+      `SELECT
+         l.id,
+         l.name,
+         l.color,
+         l.kind,
+         l.is_tool,
+         l.sort_order,
+         l.created_at,
+         (SELECT COUNT(*) FROM meanings WHERE language_id = l.id) AS meaning_count,
+         (SELECT COUNT(*) FROM commands WHERE language_id = l.id) AS command_count
+       FROM languages AS l
+       ${where}
+       ORDER BY
+         CASE
+           WHEN l.is_tool = 1 THEN 2
+           WHEN l.kind = 'language' THEN 0
+           ELSE 1
+         END ASC,
+         l.sort_order ASC,
+         l.name COLLATE NOCASE ASC`,
+    );
+
+    return rows.map((row) => ({
+      ...mapLanguage(row),
+      meaningCount: row.meaning_count ?? 0,
+      commandCount: row.command_count ?? 0,
+    }));
+  } catch (error) {
+    throw translateDatabaseError(error, "Could not list languages");
+  }
+}
+
 export const languagesRepository = {
   /**
    * Lists languages for one surface. Library surfaces see only languages and
@@ -98,40 +134,15 @@ export const languagesRepository = {
    * Ordering is always language, framework, tool, then sort order and name.
    */
   async list(scope: LanguageScope = "all"): Promise<LanguageWithMeaningCount[]> {
-    const database = await getDatabase();
-    const where = scope === "library" ? "WHERE l.is_tool = 0" : "";
-    try {
-      const rows = await database.select<LanguageRow[]>(
-        `SELECT
-           l.id,
-           l.name,
-           l.color,
-           l.kind,
-           l.is_tool,
-           l.sort_order,
-           l.created_at,
-           (SELECT COUNT(*) FROM meanings WHERE language_id = l.id) AS meaning_count,
-           (SELECT COUNT(*) FROM commands WHERE language_id = l.id) AS command_count
-         FROM languages AS l
-         ${where}
-         ORDER BY
-           CASE
-             WHEN l.is_tool = 1 THEN 2
-             WHEN l.kind = 'language' THEN 0
-             ELSE 1
-           END ASC,
-           l.sort_order ASC,
-           l.name COLLATE NOCASE ASC`,
-      );
+    return listLanguages(scope === "library" ? "WHERE l.is_tool = 0" : "");
+  },
 
-      return rows.map((row) => ({
-        ...mapLanguage(row),
-        meaningCount: row.meaning_count ?? 0,
-        commandCount: row.command_count ?? 0,
-      }));
-    } catch (error) {
-      throw translateDatabaseError(error, "Could not list languages");
-    }
+  /**
+   * Every language, framework, and tool together with its Library and command
+   * usage counts. Used by the Languages & Tools page.
+   */
+  async listWithUsage(): Promise<LanguageWithMeaningCount[]> {
+    return listLanguages("");
   },
 
   async get(id: number): Promise<Language> {

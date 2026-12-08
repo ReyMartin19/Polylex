@@ -18,10 +18,13 @@ Built with Tauri v2, Vue 3, TypeScript, Vite, and the Tauri SQL plugin.
   meanings, with validation and an unsaved-changes guard
 - **Commands:** save terminal commands and whole setup sequences as ordered
   steps, with one-click copy, grouped by language, framework, or tool
-- **Languages, frameworks, and tools:** create, rename, recolor, and delete
-  them in Settings; tools such as Windows and Networking are only used by
-  commands
-- **Themes:** dark by default, with a light mode that is remembered between runs
+- **Languages & Tools:** a dedicated page for every language, framework, and
+  tool, with per-item word and command usage, search, type filters with counts,
+  and buttons that open the Library or Commands list with that item's filter
+  applied; tools are only used
+  by commands
+- **Settings:** appearance only; dark by default, with a light mode that is
+  remembered between runs
 - **Offline:** all data stays on your machine
 
 ## Install (Windows)
@@ -37,7 +40,7 @@ Built with Tauri v2, Vue 3, TypeScript, Vite, and the Tauri SQL plugin.
 
 | Keys | Action |
 | --- | --- |
-| `Ctrl+K` | Focus the search box (from anywhere) |
+| `Ctrl+K` | Focus search (Library, Commands, or Languages & Tools) |
 | `Up` / `Down` | Move through the result list |
 | `Enter` | Open the selected word |
 | `Esc` | Clear the search, close a dialog, or go back |
@@ -73,9 +76,9 @@ cargo fmt --manifest-path src-tauri\Cargo.toml -- --check
 
 ## Project structure
 
-- `src/views/` holds the top-level screens: the Library and Commands lists,
-  the word and command pages, their shared editors (`WordEditorView`,
-  `CommandEditorView`), and Settings.
+- `src/views/` holds the top-level screens: the Library, Commands, and
+  Languages & Tools lists, the word and command pages, their shared editors
+  (`WordEditorView`, `CommandEditorView`), and Settings.
 - `src/components/` contains the reusable chrome: sidebar, page header,
   confirm dialogs, language chip and filter, and code blocks.
 - `src/db/` contains the SQLite client, migrations, seed data, and the typed

@@ -30,6 +30,11 @@ export const router = createRouter({
       component: () => import("../views/CommandEntryView.vue"),
     },
     {
+      path: "/languages",
+      name: "languages",
+      component: () => import("../views/LanguagesView.vue"),
+    },
+    {
       path: "/settings",
       name: "settings",
       component: () => import("../views/SettingsView.vue"),

@@ -42,6 +42,9 @@ function onWindowKeyDown(event: KeyboardEvent): void {
   ) {
     event.preventDefault();
     appStore.requestSearchFocus();
+    if (route.name === "languages") {
+      return;
+    }
     if (isCommandsRoute()) {
       if (route.name !== "commands") {
         void router.push({ name: "commands" });
@@ -59,7 +62,7 @@ function onWindowKeyDown(event: KeyboardEvent): void {
     "command-new",
     "command-edit",
   ]);
-  const listRoutes = new Set(["library", "commands"]);
+  const listRoutes = new Set(["library", "commands", "languages"]);
   const routeName = typeof route.name === "string" ? route.name : null;
   if (
     event.key === "Escape" &&
