@@ -1,3 +1,5 @@
+import { formatUsageCounts } from "../lib/languageUsage";
+
 export class RepositoryError extends Error {
   readonly detail?: unknown;
 
@@ -42,16 +44,19 @@ export class DuplicateWordError extends RepositoryError {
 export class LanguageInUseError extends RepositoryError {
   readonly languageId: number;
   readonly meaningCount: number;
+  readonly commandCount: number;
 
-  constructor(languageId: number, meaningCount: number) {
+  constructor(languageId: number, meaningCount: number, commandCount: number) {
     super(
-      `Cannot delete language #${languageId}: ${meaningCount} meaning${
-        meaningCount === 1 ? "" : "s"
-      } still use it.`,
+      `Cannot delete language #${languageId}: used by ${formatUsageCounts(
+        meaningCount,
+        commandCount,
+      )}. Change or remove them first.`,
     );
     this.name = "LanguageInUseError";
     this.languageId = languageId;
     this.meaningCount = meaningCount;
+    this.commandCount = commandCount;
   }
 }
 

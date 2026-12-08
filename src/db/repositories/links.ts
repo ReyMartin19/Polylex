@@ -6,12 +6,15 @@ import {
 } from "../errors";
 import type {
   AddMeaningLinkInput,
-  LanguageKind,
   LinkedMeaning,
   MeaningLink,
   MeaningRelation,
   WordLink,
 } from "../../types/models";
+import {
+  languageKindFromRow,
+  type LanguageKindColumn,
+} from "../../lib/languageKind";
 
 interface LinkRow {
   id: number;
@@ -24,7 +27,8 @@ interface LinkRow {
   language_id: number;
   language_name: string;
   language_color: string;
-  language_kind: LanguageKind;
+  language_kind: LanguageKindColumn;
+  language_is_tool: number;
 }
 
 interface WordLinkRow {
@@ -38,7 +42,8 @@ interface WordLinkRow {
   a_language_id: number;
   a_language_name: string;
   a_language_color: string;
-  a_language_kind: LanguageKind;
+  a_language_kind: LanguageKindColumn;
+  a_language_is_tool: number;
   a_created_at: string;
   b_id: number;
   b_word_id: number;
@@ -47,7 +52,8 @@ interface WordLinkRow {
   b_language_id: number;
   b_language_name: string;
   b_language_color: string;
-  b_language_kind: LanguageKind;
+  b_language_kind: LanguageKindColumn;
+  b_language_is_tool: number;
   b_created_at: string;
 }
 
@@ -66,7 +72,8 @@ const LINK_SELECT = `
     other_language.id AS language_id,
     other_language.name AS language_name,
     other_language.color AS language_color,
-    other_language.kind AS language_kind
+    other_language.kind AS language_kind,
+    other_language.is_tool AS language_is_tool
   FROM meaning_links AS ml
   JOIN meanings AS other_meaning
     ON other_meaning.id = CASE
@@ -90,7 +97,7 @@ function mapLink(row: LinkRow): MeaningLink {
       languageId: row.language_id,
       languageName: row.language_name,
       languageColor: row.language_color,
-      languageKind: row.language_kind,
+      languageKind: languageKindFromRow(row.language_kind, row.language_is_tool),
     },
   };
 }
@@ -104,7 +111,10 @@ function mapWordLink(row: WordLinkRow): WordLink {
     languageId: row.a_language_id,
     languageName: row.a_language_name,
     languageColor: row.a_language_color,
-    languageKind: row.a_language_kind,
+    languageKind: languageKindFromRow(
+      row.a_language_kind,
+      row.a_language_is_tool,
+    ),
   };
   const meaningB: LinkedMeaning = {
     id: row.b_id,
@@ -114,7 +124,10 @@ function mapWordLink(row: WordLinkRow): WordLink {
     languageId: row.b_language_id,
     languageName: row.b_language_name,
     languageColor: row.b_language_color,
-    languageKind: row.b_language_kind,
+    languageKind: languageKindFromRow(
+      row.b_language_kind,
+      row.b_language_is_tool,
+    ),
   };
   // Preserve card creation order so LangA/LangB match the meaning cards left-to-right.
   const aBeforeB =
@@ -246,6 +259,7 @@ export const linksRepository = {
            la.name AS a_language_name,
            la.color AS a_language_color,
            la.kind AS a_language_kind,
+           la.is_tool AS a_language_is_tool,
            ma.created_at AS a_created_at,
            mb.id AS b_id,
            mb.word_id AS b_word_id,
@@ -255,6 +269,7 @@ export const linksRepository = {
            lb.name AS b_language_name,
            lb.color AS b_language_color,
            lb.kind AS b_language_kind,
+           lb.is_tool AS b_language_is_tool,
            mb.created_at AS b_created_at
          FROM meaning_links AS ml
          JOIN meanings AS ma ON ma.id = ml.meaning_a_id

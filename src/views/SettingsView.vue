@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { nextTick, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import PageHeader from "../components/PageHeader.vue";
 import LanguageChip from "../components/LanguageChip.vue";
 import CreateLanguageModal from "../components/CreateLanguageModal.vue";
 import { errorMessage } from "../db/errors";
+import { groupLanguages } from "../lib/languageGroups";
 import { useAppStore } from "../stores/app";
 import type { LanguageWithMeaningCount, Theme } from "../types/models";
 
 const appStore = useAppStore();
+
+const languageGroups = computed(() => groupLanguages(appStore.languages));
 
 const createOpen = ref(false);
 const editingLanguage = ref<LanguageWithMeaningCount | null>(null);
@@ -136,7 +139,7 @@ function onLanguageDeleted(languageId: number): void {
       <section class="settings-card languages-card" aria-labelledby="languages-title">
         <div class="languages-heading">
           <h2 id="languages-title" class="card-title">
-            Languages &amp; frameworks
+            Languages, frameworks &amp; tools
           </h2>
 
           <button
@@ -152,30 +155,39 @@ function onLanguageDeleted(languageId: number): void {
           </button>
         </div>
 
-        <ul v-if="appStore.languages.length > 0" class="language-list">
-          <li
-            v-for="language in appStore.languages"
-            :key="language.id"
-            class="language-row"
+        <template v-if="appStore.languages.length > 0">
+          <div
+            v-for="group in languageGroups"
+            :key="group.kind"
+            class="language-group"
           >
-            <LanguageChip :name="language.name" :color="language.color" />
+            <h3 class="language-group-title">{{ group.label }}</h3>
+            <ul class="language-list">
+              <li
+                v-for="language in group.languages"
+                :key="language.id"
+                class="language-row"
+              >
+                <LanguageChip :name="language.name" :color="language.color" />
 
-            <button
-              type="button"
-              class="ghost-button edit-button"
-              :data-language-edit-id="language.id"
-              :aria-label="`Edit ${language.name}`"
-              @click="openEdit(language)"
-            >
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path
-                  d="M11.3 2.5a1.5 1.5 0 0 1 2.2 2.2L5.3 12.9l-2.9.7.7-2.9 8.2-8.2Z"
-                />
-              </svg>
-              Edit
-            </button>
-          </li>
-        </ul>
+                <button
+                  type="button"
+                  class="ghost-button edit-button"
+                  :data-language-edit-id="language.id"
+                  :aria-label="`Edit ${language.name}`"
+                  @click="openEdit(language)"
+                >
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path
+                      d="M11.3 2.5a1.5 1.5 0 0 1 2.2 2.2L5.3 12.9l-2.9.7.7-2.9 8.2-8.2Z"
+                    />
+                  </svg>
+                  Edit
+                </button>
+              </li>
+            </ul>
+          </div>
+        </template>
 
         <div v-else class="empty-languages">
           <p class="empty-title">No languages yet</p>
@@ -315,10 +327,21 @@ function onLanguageDeleted(languageId: number): void {
   padding: 14px 16px;
 }
 
+.language-group-title {
+  margin: 0;
+  padding: 11px 16px 9px;
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
 .language-list {
   margin: 0;
   padding: 0;
-  border-top: 1px solid var(--border);
   list-style: none;
 }
 

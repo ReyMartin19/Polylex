@@ -23,6 +23,10 @@ import type {
 import { buildWordSearchExpression } from "../search";
 import { loadMeaningsForWord, appendTagStatements, normalizeTagNames } from "./meanings";
 import { linksRepository } from "./links";
+import {
+  languageKindFromRow,
+  type LanguageKindColumn,
+} from "../../lib/languageKind";
 
 interface WordRow {
   id: number;
@@ -37,7 +41,8 @@ interface WordLanguageRow {
   id: number;
   name: string;
   color: string;
-  kind: WordLanguage["kind"];
+  kind: LanguageKindColumn;
+  is_tool: number;
 }
 
 function assertId(value: number, label: string): void {
@@ -442,7 +447,7 @@ async function loadLanguagesForWords(
   const placeholders = wordIds.map((_, index) => `$${index + 1}`).join(", ");
   const database = await getDatabase();
   const rows = await database.select<WordLanguageRow[]>(
-    `SELECT m.word_id, l.id, l.name, l.color, l.kind
+    `SELECT m.word_id, l.id, l.name, l.color, l.kind, l.is_tool
      FROM meanings AS m
      JOIN languages AS l ON l.id = m.language_id
      WHERE m.word_id IN (${placeholders})
@@ -457,7 +462,7 @@ async function loadLanguagesForWords(
         id: row.id,
         name: row.name,
         color: row.color,
-        kind: row.kind,
+        kind: languageKindFromRow(row.kind, row.is_tool),
       });
       result.set(row.word_id, languages);
     }

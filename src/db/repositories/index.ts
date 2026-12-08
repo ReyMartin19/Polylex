@@ -1,3 +1,4 @@
+export { commandsRepository } from "./commands";
 export { languagesRepository } from "./languages";
 export { linksRepository } from "./links";
 export { meaningsRepository } from "./meanings";

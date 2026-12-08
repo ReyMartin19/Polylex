@@ -6,6 +6,7 @@ import {
   LANGUAGE_COLOR_OPTIONS,
   type LanguageColorOption,
 } from "../lib/languagePalette";
+import { languageUsageHint } from "../lib/languageUsage";
 import { useAppStore } from "../stores/app";
 import type {
   LanguageKind,
@@ -17,11 +18,22 @@ const props = withDefaults(
   defineProps<{
     open: boolean;
     language?: LanguageWithMeaningCount | null;
+    allowedKinds?: LanguageKind[];
+    defaultKind?: LanguageKind;
   }>(),
   {
     language: null,
+    allowedKinds: () => ["language", "framework", "tool"] as LanguageKind[],
+    defaultKind: "language",
   },
 );
+
+const KIND_ORDER: LanguageKind[] = ["language", "framework", "tool"];
+const KIND_LABELS: Record<LanguageKind, string> = {
+  language: "Language",
+  framework: "Framework",
+  tool: "Tool",
+};
 
 const emit = defineEmits<{
   cancel: [];
@@ -57,18 +69,31 @@ const storedLanguage = computed(() => {
 });
 
 const meaningCount = computed(() => storedLanguage.value?.meaningCount ?? 0);
-const deleteBlocked = computed(() => meaningCount.value > 0);
+const commandCount = computed(() => storedLanguage.value?.commandCount ?? 0);
+
+const kindOptions = computed(() =>
+  KIND_ORDER.filter((option) => props.allowedKinds.includes(option)),
+);
+
+// A tool is only ever used by commands, so a language or framework that
+// already has Library meanings cannot be switched into the tool group.
+const toolHint = computed(() =>
+  meaningCount.value > 0 && kind.value !== "tool"
+    ? `Has ${meaningCount.value} meaning${
+        meaningCount.value === 1 ? "" : "s"
+      } in the Library`
+    : null,
+);
+const deleteBlocked = computed(
+  () => meaningCount.value > 0 || commandCount.value > 0,
+);
 const deleteDisabled = computed(
   () => deleteBlocked.value || saving.value || deleting.value,
 );
 
-const deleteHint = computed(() => {
-  const count = meaningCount.value;
-  if (count <= 0) {
-    return null;
-  }
-  return `Used by ${count} meaning${count === 1 ? "" : "s"}. Change or remove those meanings first.`;
-});
+const deleteHint = computed(() =>
+  languageUsageHint(meaningCount.value, commandCount.value),
+);
 
 const deleteTitle = computed(
   () => `Delete \u201C${props.language?.name ?? ""}\u201D?`,
@@ -318,7 +343,10 @@ watch(
     }
 
     name.value = props.language?.name ?? "";
-    kind.value = props.language?.kind ?? "language";
+    const preferred = props.language?.kind ?? props.defaultKind;
+    kind.value = props.allowedKinds.includes(preferred)
+      ? preferred
+      : (props.allowedKinds[0] ?? "language");
     nameTouched.value = false;
     formError.value = null;
     saving.value = false;
@@ -358,13 +386,17 @@ onBeforeUnmount(() => {
       >
         <div class="modal-header">
           <h2 id="language-dialog-title" class="modal-title">
-            {{ isEdit ? "Edit language or framework" : "Create a language or framework" }}
+            {{
+              isEdit
+                ? "Edit language, framework, or tool"
+                : "Create a language, framework, or tool"
+            }}
           </h2>
           <p id="language-dialog-subtitle" class="modal-subtitle">
             {{
               isEdit
                 ? "Update its name, type, or accent color."
-                : "Give it a name and a color for chips and comparison cards."
+                : "Give it a name and a color for chips and cards."
             }}
           </p>
         </div>
@@ -392,30 +424,23 @@ onBeforeUnmount(() => {
           <span class="field-label">Type</span>
           <div class="toggle-group" role="group" aria-label="Language type">
             <button
+              v-for="option in kindOptions"
+              :key="option"
               type="button"
               class="toggle-button"
-              :class="{ 'is-active': kind === 'language' }"
-              :aria-pressed="kind === 'language'"
-              @click="kind = 'language'"
+              :class="{ 'is-active': kind === option }"
+              :aria-pressed="kind === option"
+              :disabled="option === 'tool' && toolHint !== null"
+              :title="option === 'tool' && toolHint ? toolHint : undefined"
+              @click="kind = option"
             >
-              <svg v-if="kind === 'language'" viewBox="0 0 16 16" aria-hidden="true">
+              <svg v-if="kind === option" viewBox="0 0 16 16" aria-hidden="true">
                 <path d="m3.5 8.5 3 3 6-7" />
               </svg>
-              Language
-            </button>
-            <button
-              type="button"
-              class="toggle-button"
-              :class="{ 'is-active': kind === 'framework' }"
-              :aria-pressed="kind === 'framework'"
-              @click="kind = 'framework'"
-            >
-              <svg v-if="kind === 'framework'" viewBox="0 0 16 16" aria-hidden="true">
-                <path d="m3.5 8.5 3 3 6-7" />
-              </svg>
-              Framework
+              {{ KIND_LABELS[option] }}
             </button>
           </div>
+          <p v-if="toolHint" class="kind-hint">{{ toolHint }}</p>
         </div>
 
         <div class="field">
@@ -642,6 +667,18 @@ onBeforeUnmount(() => {
   border-color: var(--accent);
   background: var(--accent-subtle);
   color: var(--accent);
+}
+
+.toggle-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.kind-hint {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.4;
 }
 
 .toggle-button svg {

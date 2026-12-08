@@ -10,6 +10,26 @@ export const router = createRouter({
       component: () => import("../views/LibraryView.vue"),
     },
     {
+      path: "/commands",
+      name: "commands",
+      component: () => import("../views/CommandsView.vue"),
+    },
+    {
+      path: "/commands/new",
+      name: "command-new",
+      component: () => import("../views/CommandNewView.vue"),
+    },
+    {
+      path: "/commands/:id/edit",
+      name: "command-edit",
+      component: () => import("../views/CommandEditView.vue"),
+    },
+    {
+      path: "/commands/:id",
+      name: "command-detail",
+      component: () => import("../views/CommandEntryView.vue"),
+    },
+    {
       path: "/settings",
       name: "settings",
       component: () => import("../views/SettingsView.vue"),

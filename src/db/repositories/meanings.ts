@@ -6,7 +6,6 @@ import {
 } from "../errors";
 import type {
   CreateMeaningInput,
-  LanguageKind,
   LinkedMeaning,
   Meaning,
   SqlStatement,
@@ -14,6 +13,10 @@ import type {
   Tag,
   UpdateMeaningInput,
 } from "../../types/models";
+import {
+  languageKindFromRow,
+  type LanguageKindColumn,
+} from "../../lib/languageKind";
 import { linksRepository } from "./links";
 
 interface SearchMeaningRow {
@@ -24,7 +27,8 @@ interface SearchMeaningRow {
   language_id: number;
   language_name: string;
   language_color: string;
-  language_kind: LanguageKind;
+  language_kind: LanguageKindColumn;
+  language_is_tool: number;
 }
 
 interface MeaningRow {
@@ -294,7 +298,8 @@ export const meaningsRepository = {
            l.id AS language_id,
            l.name AS language_name,
            l.color AS language_color,
-           l.kind AS language_kind
+           l.kind AS language_kind,
+           l.is_tool AS language_is_tool
          FROM meanings AS m
          JOIN words AS w ON w.id = m.word_id
          JOIN languages AS l ON l.id = m.language_id
@@ -312,7 +317,7 @@ export const meaningsRepository = {
         languageId: row.language_id,
         languageName: row.language_name,
         languageColor: row.language_color,
-        languageKind: row.language_kind,
+        languageKind: languageKindFromRow(row.language_kind, row.language_is_tool),
       }));
     } catch (error) {
       throw translateDatabaseError(error, "Could not search meanings");

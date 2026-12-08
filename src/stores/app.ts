@@ -2,6 +2,8 @@ import { defineStore } from "pinia";
 import { languagesRepository, settingsRepository } from "../db/repositories";
 import type { LanguageWithMeaningCount, Theme } from "../types/models";
 
+export type AppSection = "library" | "commands";
+
 const THEME_STORAGE_KEY = "polylex-theme";
 
 function readCachedTheme(): Theme | null {
@@ -32,18 +34,53 @@ export const useAppStore = defineStore("app", {
     databaseError: null as string | null,
     languages: [] as LanguageWithMeaningCount[],
     languagesLoaded: false,
+    activeSection: "library" as AppSection,
     selectedLanguageId: null as number | null,
     searchQuery: "",
     selectedWordId: null as number | null,
+    commandsLanguageId: null as number | null,
+    commandsSearchQuery: "",
+    selectedCommandId: null as number | null,
     searchFocusPending: false,
   }),
 
   getters: {
+    libraryLanguages(state): LanguageWithMeaningCount[] {
+      return state.languages.filter((language) => language.kind !== "tool");
+    },
+
     selectedLanguage(state): LanguageWithMeaningCount | null {
       return (
         state.languages.find((language) => language.id === state.selectedLanguageId) ??
         null
       );
+    },
+
+    selectedCommandsLanguage(state): LanguageWithMeaningCount | null {
+      return (
+        state.languages.find(
+          (language) => language.id === state.commandsLanguageId,
+        ) ?? null
+      );
+    },
+
+    activeLanguageId(state): number | null {
+      return state.activeSection === "commands"
+        ? state.commandsLanguageId
+        : state.selectedLanguageId;
+    },
+
+    activeSelectedLanguage(): LanguageWithMeaningCount | null {
+      return this.activeSection === "commands"
+        ? this.selectedCommandsLanguage
+        : this.selectedLanguage;
+    },
+
+    languageCount(state): (language: LanguageWithMeaningCount) => number {
+      return (language) =>
+        state.activeSection === "commands"
+          ? language.commandCount
+          : language.meaningCount;
     },
   },
 
@@ -88,16 +125,23 @@ export const useAppStore = defineStore("app", {
       }
     },
 
+    setActiveSection(section: AppSection): void {
+      this.activeSection = section;
+    },
+
     async loadLanguages(): Promise<void> {
       this.languagesLoaded = false;
       try {
-        this.languages = await languagesRepository.list();
-        if (
-          this.selectedLanguageId !== null &&
-          !this.languages.some((language) => language.id === this.selectedLanguageId)
-        ) {
+        this.languages = await languagesRepository.list("all");
+        const ids = new Set(this.languages.map((language) => language.id));
+
+        if (this.selectedLanguageId !== null && !ids.has(this.selectedLanguageId)) {
           this.selectedLanguageId = null;
           this.selectedWordId = null;
+        }
+        if (this.commandsLanguageId !== null && !ids.has(this.commandsLanguageId)) {
+          this.commandsLanguageId = null;
+          this.selectedCommandId = null;
         }
       } finally {
         this.languagesLoaded = true;
@@ -112,11 +156,29 @@ export const useAppStore = defineStore("app", {
       this.selectedWordId = null;
     },
 
+    setCommandsSearchQuery(query: string): void {
+      if (this.commandsSearchQuery === query) {
+        return;
+      }
+      this.commandsSearchQuery = query;
+      this.selectedCommandId = null;
+    },
+
     setLanguageFilter(languageId: number): void {
-      if (
-        this.selectedLanguageId === languageId ||
-        !this.languages.some((language) => language.id === languageId)
-      ) {
+      if (!this.languages.some((language) => language.id === languageId)) {
+        return;
+      }
+
+      if (this.activeSection === "commands") {
+        if (this.commandsLanguageId === languageId) {
+          return;
+        }
+        this.commandsLanguageId = languageId;
+        this.selectedCommandId = null;
+        return;
+      }
+
+      if (this.selectedLanguageId === languageId) {
         return;
       }
       this.selectedLanguageId = languageId;
@@ -124,6 +186,15 @@ export const useAppStore = defineStore("app", {
     },
 
     clearLanguageFilter(): void {
+      if (this.activeSection === "commands") {
+        if (this.commandsLanguageId === null) {
+          return;
+        }
+        this.commandsLanguageId = null;
+        this.selectedCommandId = null;
+        return;
+      }
+
       if (this.selectedLanguageId === null) {
         return;
       }
@@ -133,6 +204,10 @@ export const useAppStore = defineStore("app", {
 
     setSelectedWord(wordId: number | null): void {
       this.selectedWordId = wordId;
+    },
+
+    setSelectedCommand(commandId: number | null): void {
+      this.selectedCommandId = commandId;
     },
 
     requestSearchFocus(): void {

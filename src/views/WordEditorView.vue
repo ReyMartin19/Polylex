@@ -21,6 +21,7 @@ import { themedLanguageColor } from "../lib/languageColor";
 import { useAppStore } from "../stores/app";
 import type {
   Language,
+  LanguageKind,
   LanguageWithMeaningCount,
   LinkedMeaning,
   MeaningRelation,
@@ -95,6 +96,7 @@ const duplicateWordId = ref<number | null>(null);
 
 const openLanguageUid = ref<string | null>(null);
 const createLanguageOpen = ref(false);
+const libraryLanguageKinds: LanguageKind[] = ["language", "framework"];
 const linkOpen = ref(false);
 const removeOpen = ref(false);
 const removeTargetUid = ref<string | null>(null);
@@ -158,7 +160,7 @@ const activeLinksExcludeIds = computed(() => {
 
 const languagesById = computed(() => {
   const map = new Map<number, LanguageWithMeaningCount>();
-  for (const language of appStore.languages) {
+  for (const language of appStore.libraryLanguages) {
     map.set(language.id, language);
   }
   return map;
@@ -166,8 +168,8 @@ const languagesById = computed(() => {
 
 const allLanguagesUsed = computed(
   () =>
-    appStore.languages.length > 0 &&
-    appStore.languages.every((language) =>
+    appStore.libraryLanguages.length > 0 &&
+    appStore.libraryLanguages.every((language) =>
       meanings.value.some((meaning) => meaning.languageId === language.id),
     ),
 );
@@ -1145,7 +1147,7 @@ onBeforeUnmount(() => {
                     @keydown.esc.stop.prevent="closeLanguageMenuAndRefocus"
                   >
                     <button
-                      v-for="language in appStore.languages"
+                      v-for="language in appStore.libraryLanguages"
                       :key="language.id"
                       type="button"
                       class="language-option"
@@ -1180,7 +1182,7 @@ onBeforeUnmount(() => {
                         <path d="m3.5 8.5 3 3 6-7" />
                       </svg>
                     </button>
-                    <p v-if="appStore.languages.length === 0" class="menu-empty">
+                    <p v-if="appStore.libraryLanguages.length === 0" class="menu-empty">
                       No languages yet
                     </p>
                   </div>
@@ -1424,6 +1426,7 @@ onBeforeUnmount(() => {
 
     <CreateLanguageModal
       :open="createLanguageOpen"
+      :allowed-kinds="libraryLanguageKinds"
       @cancel="createLanguageOpen = false"
       @created="onLanguageCreated"
     />

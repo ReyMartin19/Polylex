@@ -1,5 +1,7 @@
 import { getDatabase, runInTransaction } from "./client";
+import { commandsRepository } from "./repositories/commands";
 import { buildCreateWordStatements } from "./repositories/words";
+import { LANGUAGE_COLOR_OPTIONS } from "../lib/languagePalette";
 import type {
   LanguageKind,
   MeaningRelation,
@@ -26,6 +28,14 @@ interface SeedWord {
   text: string;
   kind: WordKind;
   meanings: SeedMeaning[];
+}
+
+interface SeedCommand {
+  title: string;
+  language: string;
+  description?: string;
+  tags: string[];
+  steps: { command: string; note?: string }[];
 }
 
 // The starter languages always exist after the first-launch migration, but the
@@ -222,29 +232,110 @@ const WORDS: SeedWord[] = [
   },
 ];
 
+// Frameworks required by the sample commands. Vue normally arrives with the
+// starter languages; the other three are added on first command seed.
+const COMMAND_LANGUAGES: { name: string; sortOrder: number }[] = [
+  { name: "Vue", sortOrder: 60 },
+  { name: "Laravel", sortOrder: 70 },
+  { name: "Flutter", sortOrder: 80 },
+  { name: "Tauri", sortOrder: 90 },
+];
+
+// Tools are stored as kind 'framework' with is_tool = 1 because SQLite cannot
+// alter the original kind CHECK constraint.
+const COMMAND_TOOLS: { name: string; color: string; sortOrder: number }[] = [
+  { name: "Windows", color: "#68D8BF", sortOrder: 100 },
+  { name: "Networking", color: "#F5D480", sortOrder: 101 },
+];
+
+const COMMANDS: SeedCommand[] = [
+  {
+    title: "Run a Laravel project",
+    language: "Laravel",
+    description: "First-time setup after cloning",
+    tags: ["setup"],
+    steps: [
+      { command: "composer install" },
+      { command: "cp .env.example .env", note: "First time only" },
+      { command: "php artisan key:generate" },
+      { command: "php artisan migrate" },
+      { command: "composer run dev" },
+    ],
+  },
+  {
+    title: "Start the dev server",
+    language: "Vue",
+    tags: ["dev"],
+    steps: [{ command: "npm run dev" }],
+  },
+  {
+    title: "Create a database migration",
+    language: "Laravel",
+    tags: ["database"],
+    steps: [
+      { command: "php artisan make:migration create_posts_table" },
+      { command: "php artisan migrate" },
+    ],
+  },
+  {
+    title: "Build the desktop app",
+    language: "Tauri",
+    tags: ["build"],
+    steps: [
+      {
+        command: "npm run tauri build",
+        note: "The installer ends up in src-tauri\\target\\release\\bundle",
+      },
+    ],
+  },
+  {
+    title: "Run a Flutter app",
+    language: "Flutter",
+    tags: ["dev"],
+    steps: [{ command: "flutter pub get" }, { command: "flutter run" }],
+  },
+  {
+    title: "Reset network connection",
+    language: "Networking",
+    tags: ["network"],
+    steps: [
+      { command: "ipconfig /release", note: "Run in Command Prompt" },
+      { command: "ipconfig /renew" },
+      { command: "ipconfig /flushdns" },
+    ],
+  },
+  {
+    title: "Check and repair Windows system files",
+    language: "Windows",
+    tags: ["windows", "diagnostics"],
+    steps: [
+      { command: "sfc /scannow", note: "Run as administrator" },
+      {
+        command: "DISM /Online /Cleanup-Image /RestoreHealth",
+        note: "Run as administrator if sfc finds problems",
+      },
+    ],
+  },
+];
+
 export interface SeedResult {
   seeded: boolean;
   reason?: string;
 }
 
-/**
- * Development-only seed. bootstrap.ts calls this only behind
- * `import.meta.env.DEV`, and this function also refuses to run in production.
- */
-export async function seedDevelopmentData(): Promise<SeedResult> {
-  if (!import.meta.env.DEV) {
-    return { seeded: false, reason: "Seeding is disabled outside development." };
+function languageIdFrom(
+  idsByName: Map<string, number>,
+  name: string,
+): number {
+  const id = idsByName.get(name.toLowerCase());
+  if (id === undefined) {
+    throw new Error(`Seed language "${name}" was not created.`);
   }
+  return id;
+}
 
+async function seedWords(): Promise<void> {
   const database = await getDatabase();
-  const counts = await database.select<{ word_count: number }[]>(
-    `SELECT COUNT(*) AS word_count FROM words`,
-  );
-  const wordCount = Number(counts[0]?.word_count ?? 0);
-
-  if (wordCount > 0) {
-    return { seeded: false, reason: "Database already contains words." };
-  }
 
   // The first-launch migration normally supplies these languages. This insert
   // covers a development database whose languages were removed and keeps the
@@ -264,26 +355,18 @@ export async function seedDevelopmentData(): Promise<SeedResult> {
     languageRows.map((language) => [language.name.toLowerCase(), language.id]),
   );
 
-  function languageId(name: string): number {
-    const id = idsByName.get(name.toLowerCase());
-    if (id === undefined) {
-      throw new Error(`Seed language "${name}" was not created.`);
-    }
-    return id;
-  }
-
   const inputs: SaveWordInput[] = WORDS.map((word) => ({
     text: word.text,
     kind: word.kind,
     meanings: word.meanings.map((meaning) => ({
-      languageId: languageId(meaning.language),
+      languageId: languageIdFrom(idsByName, meaning.language),
       title: meaning.title,
       description: meaning.description,
       example: meaning.example,
       gotcha: meaning.gotcha,
       tags: meaning.tags,
       links: meaning.links?.map((link) => ({
-        languageId: languageId(link.language),
+        languageId: languageIdFrom(idsByName, link.language),
         relation: link.relation,
         note: link.note,
       })),
@@ -292,5 +375,147 @@ export async function seedDevelopmentData(): Promise<SeedResult> {
 
   const wordStatements = inputs.flatMap((word) => buildCreateWordStatements(word));
   await runInTransaction(wordStatements);
+}
+
+/**
+ * Picks a preset color with the lowest current usage. This keeps the sample
+ * frameworks visually distinct without hard-coding colors that the user may
+ * already have assigned elsewhere.
+ */
+function createColorPicker(
+  presetUsage: Map<string, number>,
+): () => string {
+  return () => {
+    let selected = LANGUAGE_COLOR_OPTIONS[0].hex;
+    let selectedCount = Number.POSITIVE_INFINITY;
+
+    for (const option of LANGUAGE_COLOR_OPTIONS) {
+      const key = option.hex.toUpperCase();
+      const count = presetUsage.get(key) ?? 0;
+      if (count < selectedCount) {
+        selected = option.hex;
+        selectedCount = count;
+      }
+    }
+
+    const key = selected.toUpperCase();
+    presetUsage.set(key, (presetUsage.get(key) ?? 0) + 1);
+    return selected;
+  };
+}
+
+async function seedCommands(): Promise<boolean> {
+  const database = await getDatabase();
+  const existing = await database.select<
+    { id: number; name: string; color: string }[]
+  >(`SELECT id, name, color FROM languages`);
+
+  const existingNames = new Set(
+    existing.map((language) => language.name.toLowerCase()),
+  );
+  const presetUsage = new Map<string, number>();
+  for (const option of LANGUAGE_COLOR_OPTIONS) {
+    presetUsage.set(option.hex.toUpperCase(), 0);
+  }
+  for (const language of existing) {
+    const key = language.color.toUpperCase();
+    if (presetUsage.has(key)) {
+      presetUsage.set(key, (presetUsage.get(key) ?? 0) + 1);
+    }
+  }
+
+  const nextColor = createColorPicker(presetUsage);
+  const languageStatements: SqlStatement[] = [];
+  for (const language of COMMAND_LANGUAGES) {
+    if (existingNames.has(language.name.toLowerCase())) {
+      continue;
+    }
+    languageStatements.push({
+      sql: `INSERT OR IGNORE INTO languages (name, color, kind, sort_order, is_tool)
+            VALUES ($1, $2, 'framework', $3, 0)`,
+      values: [language.name, nextColor(), language.sortOrder],
+    });
+  }
+  for (const tool of COMMAND_TOOLS) {
+    if (existingNames.has(tool.name.toLowerCase())) {
+      continue;
+    }
+    languageStatements.push({
+      sql: `INSERT OR IGNORE INTO languages (name, color, kind, sort_order, is_tool)
+            VALUES ($1, $2, 'framework', $3, 1)`,
+      values: [tool.name, tool.color, tool.sortOrder],
+    });
+  }
+  if (languageStatements.length > 0) {
+    await runInTransaction(languageStatements);
+  }
+
+  const languageRows = await database.select<{ id: number; name: string }[]>(
+    `SELECT id, name FROM languages`,
+  );
+  const idsByName = new Map(
+    languageRows.map((language) => [language.name.toLowerCase(), language.id]),
+  );
+
+  // Only add sample commands that are missing, so an existing development
+  // database picks up new samples without duplicating or changing user data.
+  const commandRows = await database.select<{ title: string }[]>(
+    `SELECT title FROM commands`,
+  );
+  const existingTitles = new Set(
+    commandRows.map((command) => command.title.toLowerCase()),
+  );
+
+  let created = false;
+  for (const command of COMMANDS) {
+    if (existingTitles.has(command.title.toLowerCase())) {
+      continue;
+    }
+    await commandsRepository.create({
+      title: command.title,
+      languageId: languageIdFrom(idsByName, command.language),
+      description: command.description ?? null,
+      steps: command.steps,
+      tags: command.tags,
+    });
+    created = true;
+  }
+
+  return created;
+}
+
+/**
+ * Development-only seed. bootstrap.ts calls this only behind
+ * `import.meta.env.DEV`, and this function also refuses to run in production.
+ * Words are seeded once, while commands are seeded idempotently so an existing
+ * development database receives newly added samples without duplicates.
+ */
+export async function seedDevelopmentData(): Promise<SeedResult> {
+  if (!import.meta.env.DEV) {
+    return { seeded: false, reason: "Seeding is disabled outside development." };
+  }
+
+  const database = await getDatabase();
+  const counts = await database.select<{ word_count: number }[]>(
+    `SELECT (SELECT COUNT(*) FROM words) AS word_count`,
+  );
+  const wordCount = Number(counts[0]?.word_count ?? 0);
+
+  let seeded = false;
+  if (wordCount === 0) {
+    await seedWords();
+    seeded = true;
+  }
+  if (await seedCommands()) {
+    seeded = true;
+  }
+
+  if (!seeded) {
+    return {
+      seeded: false,
+      reason: "Database already contains the development seed.",
+    };
+  }
+
   return { seeded: true };
 }

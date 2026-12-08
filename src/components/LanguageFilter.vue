@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useAppStore } from "../stores/app";
 import { themedLanguageColor } from "../lib/languageColor";
+import { groupLanguages } from "../lib/languageGroups";
 import type { LanguageWithMeaningCount } from "../types/models";
 
 const props = defineProps<{
@@ -17,7 +18,24 @@ const root = ref<HTMLElement | null>(null);
 const trigger = ref<HTMLButtonElement | null>(null);
 const menu = ref<HTMLElement | null>(null);
 
-const label = computed(() => appStore.selectedLanguage?.name ?? "All languages");
+const isCommands = computed(() => appStore.activeSection === "commands");
+
+const defaultLabel = computed(() =>
+  isCommands.value ? "All categories" : "All languages",
+);
+
+const label = computed(
+  () => appStore.activeSelectedLanguage?.name ?? defaultLabel.value,
+);
+
+// Library filters never offer tools, while Commands groups all three types.
+const filterLanguages = computed(() =>
+  isCommands.value ? appStore.languages : appStore.libraryLanguages,
+);
+
+const groups = computed(() =>
+  isCommands.value ? groupLanguages(filterLanguages.value) : [],
+);
 
 function languageColor(language: LanguageWithMeaningCount): string {
   return themedLanguageColor(language.color, appStore.theme);
@@ -175,18 +193,18 @@ onUnmounted(() => {
       ref="menu"
       class="filter-menu"
       role="listbox"
-      aria-label="Filter by language"
+      :aria-label="isCommands ? 'Filter by category' : 'Filter by language'"
     >
       <button
         type="button"
         class="filter-option"
         role="option"
-        :aria-selected="appStore.selectedLanguageId === null"
+        :aria-selected="appStore.activeLanguageId === null"
         @click="chooseAll"
       >
-        <span class="option-name">All languages</span>
+        <span class="option-name">{{ defaultLabel }}</span>
         <svg
-          v-if="appStore.selectedLanguageId === null"
+          v-if="appStore.activeLanguageId === null"
           class="check"
           viewBox="0 0 16 16"
           aria-hidden="true"
@@ -197,36 +215,71 @@ onUnmounted(() => {
 
       <div class="filter-divider" role="presentation" />
 
-      <button
-        v-for="language in appStore.languages"
-        :key="language.id"
-        type="button"
-        class="filter-option"
-        role="option"
-        :aria-selected="appStore.selectedLanguageId === language.id"
-        @click="chooseLanguage(language)"
-      >
-        <span
-          class="option-dot"
-          :style="{ background: languageColor(language) }"
-          aria-hidden="true"
-        />
-        <span class="option-name" :style="{ color: languageColor(language) }">
-          {{ language.name }}
-        </span>
-        <span class="option-count">{{ language.meaningCount }}</span>
-        <svg
-          v-if="appStore.selectedLanguageId === language.id"
-          class="check"
-          viewBox="0 0 16 16"
-          aria-hidden="true"
-        >
-          <path d="m3.5 8.5 3 3 6-7" />
-        </svg>
-      </button>
+      <template v-if="isCommands">
+        <template v-for="group in groups" :key="group.kind">
+          <p class="filter-group-label">{{ group.label }}</p>
+          <button
+            v-for="language in group.languages"
+            :key="language.id"
+            type="button"
+            class="filter-option"
+            role="option"
+            :aria-selected="appStore.activeLanguageId === language.id"
+            @click="chooseLanguage(language)"
+          >
+            <span
+              class="option-dot"
+              :style="{ background: languageColor(language) }"
+              aria-hidden="true"
+            />
+            <span class="option-name" :style="{ color: languageColor(language) }">
+              {{ language.name }}
+            </span>
+            <span class="option-count">{{ appStore.languageCount(language) }}</span>
+            <svg
+              v-if="appStore.activeLanguageId === language.id"
+              class="check"
+              viewBox="0 0 16 16"
+              aria-hidden="true"
+            >
+              <path d="m3.5 8.5 3 3 6-7" />
+            </svg>
+          </button>
+        </template>
+      </template>
 
-      <p v-if="appStore.languages.length === 0" class="filter-empty">
-        No languages yet
+      <template v-else>
+        <button
+          v-for="language in filterLanguages"
+          :key="language.id"
+          type="button"
+          class="filter-option"
+          role="option"
+          :aria-selected="appStore.activeLanguageId === language.id"
+          @click="chooseLanguage(language)"
+        >
+          <span
+            class="option-dot"
+            :style="{ background: languageColor(language) }"
+            aria-hidden="true"
+          />
+          <span class="option-name" :style="{ color: languageColor(language) }">
+            {{ language.name }}
+          </span>
+          <span class="option-count">{{ appStore.languageCount(language) }}</span>
+          <svg
+            v-if="appStore.activeLanguageId === language.id"
+            class="check"
+            viewBox="0 0 16 16"
+            aria-hidden="true"
+          >
+            <path d="m3.5 8.5 3 3 6-7" />
+          </svg>
+        </button>
+      </template>
+
+      <p v-if="filterLanguages.length === 0" class="filter-empty">
+        {{ isCommands ? "No categories yet" : "No languages yet" }}
       </p>
     </div>
   </div>
@@ -365,6 +418,21 @@ onUnmounted(() => {
   height: 1px;
   margin: 4px 6px;
   background: var(--border);
+}
+
+.filter-group-label {
+  margin: 7px 0 3px;
+  padding: 0 8px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.filter-group-label:first-of-type {
+  margin-top: 2px;
 }
 
 .filter-empty {

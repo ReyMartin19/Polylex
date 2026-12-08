@@ -1,4 +1,4 @@
-export type LanguageKind = "language" | "framework";
+export type LanguageKind = "language" | "framework" | "tool";
 
 export type WordKind = "Keyword" | "Operator" | "Symbol" | "Function" | "Directive";
 
@@ -18,6 +18,7 @@ export interface Language {
 
 export interface LanguageWithMeaningCount extends Language {
   meaningCount: number;
+  commandCount: number;
 }
 
 export interface WordLanguage {
@@ -96,6 +97,67 @@ export interface WordFilters {
   /** Case-insensitive substring over the word text and meaning title/description. */
   search?: string;
   languageId?: number;
+}
+
+export interface CommandLanguage {
+  id: number;
+  name: string;
+  color: string;
+  kind: LanguageKind;
+}
+
+export interface CommandSummary {
+  id: number;
+  title: string;
+  language: CommandLanguage | null;
+  stepCount: number;
+  firstCommand: string | null;
+  tags: Tag[];
+}
+
+export interface CommandStep {
+  id: number;
+  position: number;
+  command: string;
+  note: string | null;
+}
+
+export interface CommandDetail {
+  id: number;
+  title: string;
+  language: CommandLanguage | null;
+  description: string | null;
+  steps: CommandStep[];
+  tags: Tag[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CommandFilters {
+  /** Case-insensitive substring over the title, description, tags, steps, and framework. */
+  search?: string;
+  languageId?: number;
+}
+
+export interface SaveCommandStepInput {
+  command: string;
+  note?: string | null;
+}
+
+export interface CreateCommandInput {
+  title: string;
+  languageId?: number | null;
+  description?: string | null;
+  steps: SaveCommandStepInput[];
+  tags?: string[];
+}
+
+export interface UpdateCommandInput {
+  title?: string;
+  languageId?: number | null;
+  description?: string | null;
+  steps?: SaveCommandStepInput[];
+  tags?: string[];
 }
 
 export interface CreateLanguageInput {

@@ -1,22 +1,55 @@
 <script setup lang="ts">
-import { RouterLink } from "vue-router";
+import { computed } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useAppStore } from "../stores/app";
 import { themedLanguageColor } from "../lib/languageColor";
 import type { LanguageWithMeaningCount } from "../types/models";
 import ThemeControl from "./ThemeControl.vue";
 
 const appStore = useAppStore();
+const route = useRoute();
+const router = useRouter();
+
+const isCommands = computed(() => appStore.activeSection === "commands");
+
+// Commands can use languages, frameworks, and tools; the Library only ever
+// shows languages and frameworks.
+const sidebarLanguages = computed(() =>
+  isCommands.value ? appStore.languages : appStore.libraryLanguages,
+);
+
+const languagesLabel = computed(() =>
+  isCommands.value ? "Languages & tools" : "Languages",
+);
+
+// The list and its placeholder routes are flat siblings, so RouterLink's
+// record matching cannot keep Commands active on /commands/new or /commands/:id.
+const commandsLinkActive = computed(
+  () => route.path === "/commands" || route.path.startsWith("/commands/"),
+);
 
 function languageColor(language: LanguageWithMeaningCount): string {
   return themedLanguageColor(language.color, appStore.theme);
 }
 
+function activeLanguageId(): number | null {
+  return isCommands.value ? appStore.commandsLanguageId : appStore.selectedLanguageId;
+}
+
+function languageCount(language: LanguageWithMeaningCount): number {
+  return isCommands.value ? language.commandCount : language.meaningCount;
+}
+
 function selectLanguage(language: LanguageWithMeaningCount): void {
-  if (appStore.selectedLanguageId === language.id) {
+  if (activeLanguageId() === language.id) {
     appStore.clearLanguageFilter();
-    return;
+  } else {
+    appStore.setLanguageFilter(language.id);
   }
-  appStore.setLanguageFilter(language.id);
+
+  if (isCommands.value && route.name !== "commands") {
+    void router.push({ name: "commands" });
+  }
 }
 </script>
 
@@ -41,6 +74,21 @@ function selectLanguage(language: LanguageWithMeaningCount): void {
         </RouterLink>
 
         <RouterLink
+          to="/commands"
+          class="nav-item"
+          :class="{ 'is-active': commandsLinkActive }"
+          :aria-current="commandsLinkActive ? 'page' : undefined"
+          title="Commands"
+          aria-label="Commands"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <rect x="2.2" y="3.2" width="11.6" height="9.6" rx="1.6" />
+            <path d="m5.2 6.6 1.8 1.8-1.8 1.8M9 9.8h2" />
+          </svg>
+          <span class="nav-label">Commands</span>
+        </RouterLink>
+
+        <RouterLink
           to="/settings"
           class="nav-item"
           exact-active-class="is-active"
@@ -57,15 +105,15 @@ function selectLanguage(language: LanguageWithMeaningCount): void {
         </RouterLink>
       </nav>
 
-      <p class="section-label languages-label">Languages</p>
+      <p class="section-label languages-label">{{ languagesLabel }}</p>
 
       <ul class="language-list">
-        <li v-for="language in appStore.languages" :key="language.id">
+        <li v-for="language in sidebarLanguages" :key="language.id">
           <button
             type="button"
             class="language-row"
-            :class="{ 'is-active': appStore.selectedLanguageId === language.id }"
-            :aria-pressed="appStore.selectedLanguageId === language.id"
+            :class="{ 'is-active': activeLanguageId() === language.id }"
+            :aria-pressed="activeLanguageId() === language.id"
             @click="selectLanguage(language)"
           >
             <span
@@ -79,16 +127,16 @@ function selectLanguage(language: LanguageWithMeaningCount): void {
             >
               {{ language.name }}
             </span>
-            <span class="language-count">{{ language.meaningCount }}</span>
+            <span class="language-count">{{ languageCount(language) }}</span>
           </button>
         </li>
       </ul>
 
       <p
-        v-if="appStore.languagesLoaded && appStore.languages.length === 0"
+        v-if="appStore.languagesLoaded && sidebarLanguages.length === 0"
         class="empty-languages"
       >
-        No languages yet
+        {{ isCommands ? "No categories yet" : "No languages yet" }}
       </p>
     </div>
 

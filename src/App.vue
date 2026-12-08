@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
 import { appConfigDir } from "@tauri-apps/api/path";
 import AppSidebar from "./components/AppSidebar.vue";
@@ -18,6 +18,22 @@ const router = useRouter();
 const dataFolder = ref<string | null>(null);
 const retrying = ref(false);
 
+function isCommandsRoute(): boolean {
+  return route.path === "/commands" || route.path.startsWith("/commands/");
+}
+
+watch(
+  () => route.path,
+  (path) => {
+    appStore.setActiveSection(
+      path === "/commands" || path.startsWith("/commands/")
+        ? "commands"
+        : "library",
+    );
+  },
+  { immediate: true },
+);
+
 function onWindowKeyDown(event: KeyboardEvent): void {
   if (
     (event.ctrlKey || event.metaKey) &&
@@ -26,19 +42,30 @@ function onWindowKeyDown(event: KeyboardEvent): void {
   ) {
     event.preventDefault();
     appStore.requestSearchFocus();
-    if (route.name !== "library") {
+    if (isCommandsRoute()) {
+      if (route.name !== "commands") {
+        void router.push({ name: "commands" });
+      }
+    } else if (route.name !== "library") {
       void router.push({ name: "library" });
     }
     return;
   }
 
-  // The word editor owns Escape so it can run its unsaved-changes guard.
-  const editorRoutes = new Set(["word-new", "word-edit"]);
+  // The editors own Escape so they can run their unsaved-changes guard.
+  const editorRoutes = new Set([
+    "word-new",
+    "word-edit",
+    "command-new",
+    "command-edit",
+  ]);
+  const listRoutes = new Set(["library", "commands"]);
+  const routeName = typeof route.name === "string" ? route.name : null;
   if (
     event.key === "Escape" &&
     !event.defaultPrevented &&
-    route.name !== "library" &&
-    !(typeof route.name === "string" && editorRoutes.has(route.name))
+    (routeName === null || !listRoutes.has(routeName)) &&
+    (routeName === null || !editorRoutes.has(routeName))
   ) {
     router.back();
   }

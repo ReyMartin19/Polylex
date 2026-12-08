@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { RouterLink, useRouter } from "vue-router";
 import PageHeader from "../components/PageHeader.vue";
 import LanguageFilter from "../components/LanguageFilter.vue";
 import LanguageChip from "../components/LanguageChip.vue";
 import KeyCap from "../components/KeyCap.vue";
 import { wordsRepository } from "../db/repositories";
+import { useResultNavigation } from "../lib/useResultNavigation";
 import { useAppStore } from "../stores/app";
 import type { WordLanguage, WordSummary } from "../types/models";
 
@@ -87,27 +88,6 @@ const emptyState = computed<EmptyState | null>(() => {
   };
 });
 
-function scrollSelectedIntoView(): void {
-  if (appStore.selectedWordId === null) {
-    return;
-  }
-  const row = document.querySelector<HTMLElement>(
-    `[data-word-id="${appStore.selectedWordId}"]`,
-  );
-  row?.scrollIntoView({ block: "nearest" });
-}
-
-function syncSelection(): void {
-  if (words.value.length === 0) {
-    appStore.setSelectedWord(null);
-    return;
-  }
-  if (!words.value.some((word) => word.id === appStore.selectedWordId)) {
-    appStore.setSelectedWord(words.value[0].id);
-  }
-  void nextTick(scrollSelectedIntoView);
-}
-
 async function loadWords(): Promise<void> {
   const requestId = ++requestCounter;
 
@@ -183,81 +163,20 @@ function openEmptyAction(): void {
   appStore.clearLanguageFilter();
 }
 
-function moveSelection(direction: 1 | -1): void {
-  const count = words.value.length;
-  if (count === 0) {
-    return;
-  }
-
-  const currentIndex = words.value.findIndex(
-    (word) => word.id === appStore.selectedWordId,
-  );
-  let nextIndex: number;
-
-  if (currentIndex < 0) {
-    nextIndex = 0;
-  } else if (direction === 1) {
-    nextIndex = Math.min(currentIndex + 1, count - 1);
-  } else {
-    nextIndex = Math.max(currentIndex - 1, 0);
-  }
-
-  appStore.setSelectedWord(words.value[nextIndex].id);
-  void nextTick(scrollSelectedIntoView);
-}
-
-function onWindowKeyDown(event: KeyboardEvent): void {
-  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) {
-    return;
-  }
-
-  const target = event.target;
-
-  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-    if (
-      filterOpen.value ||
-      (target instanceof HTMLElement &&
-        target.closest(".filter-menu, .theme-menu"))
-    ) {
-      return;
-    }
-    if (words.value.length === 0) {
-      return;
-    }
-    event.preventDefault();
-    moveSelection(event.key === "ArrowDown" ? 1 : -1);
-    return;
-  }
-
-  if (event.key === "Enter") {
-    const isSearchInput = target === searchInput.value;
-    const isInteractive =
-      target instanceof HTMLElement &&
-      target.closest("a, button, input, select, textarea") !== null;
-
-    if (!isSearchInput && isInteractive) {
-      return;
-    }
-    if (appStore.selectedWordId === null) {
-      return;
-    }
-    event.preventDefault();
-    openSelected();
-    return;
-  }
-
-  if (event.key === "Escape") {
-    if (appStore.searchQuery) {
-      event.preventDefault();
-      clearSearch();
-      return;
-    }
-    if (filterOpen.value) {
-      event.preventDefault();
-      filterOpen.value = false;
-    }
-  }
-}
+const { syncSelection } = useResultNavigation({
+  items: words,
+  selectedId: () => appStore.selectedWordId,
+  setSelectedId: appStore.setSelectedWord,
+  rowAttribute: "data-word-id",
+  searchInput,
+  filterOpen,
+  hasSearch: () => Boolean(appStore.searchQuery),
+  clearSearch,
+  closeFilter: () => {
+    filterOpen.value = false;
+  },
+  openSelected,
+});
 
 function onSearchFocusRequest(): void {
   if (!appStore.consumeSearchFocus()) {
@@ -280,12 +199,7 @@ watch(
 watch(() => appStore.searchFocusPending, onSearchFocusRequest);
 
 onMounted(() => {
-  window.addEventListener("keydown", onWindowKeyDown);
   onSearchFocusRequest();
-});
-
-onBeforeUnmount(() => {
-  window.removeEventListener("keydown", onWindowKeyDown);
 });
 </script>
 

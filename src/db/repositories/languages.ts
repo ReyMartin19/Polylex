@@ -6,6 +6,11 @@ import {
   errorMessage,
   translateDatabaseError,
 } from "../errors";
+import {
+  languageKindFromRow,
+  languageKindToColumns,
+  type LanguageKindColumn,
+} from "../../lib/languageKind";
 import type {
   CreateLanguageInput,
   Language,
@@ -14,14 +19,18 @@ import type {
   UpdateLanguageInput,
 } from "../../types/models";
 
+export type LanguageScope = "library" | "commands" | "all";
+
 interface LanguageRow {
   id: number;
   name: string;
   color: string;
-  kind: LanguageKind;
+  kind: LanguageKindColumn;
+  is_tool: number;
   sort_order: number;
   created_at: string;
   meaning_count?: number;
+  command_count?: number;
 }
 
 function mapLanguage(row: LanguageRow): Language {
@@ -29,7 +38,7 @@ function mapLanguage(row: LanguageRow): Language {
     id: row.id,
     name: row.name,
     color: row.color,
-    kind: row.kind,
+    kind: languageKindFromRow(row.kind, row.is_tool),
     sortOrder: row.sort_order,
     createdAt: row.created_at,
   };
@@ -52,15 +61,17 @@ function normalizeColor(color: string): string {
 }
 
 function assertLanguageKind(kind: string): asserts kind is LanguageKind {
-  if (kind !== "language" && kind !== "framework") {
-    throw new ValidationError("Language kind must be 'language' or 'framework'.");
+  if (kind !== "language" && kind !== "framework" && kind !== "tool") {
+    throw new ValidationError(
+      "Language kind must be 'language', 'framework', or 'tool'.",
+    );
   }
 }
 
 async function getLanguage(id: number): Promise<Language> {
   const database = await getDatabase();
   const rows = await database.select<LanguageRow[]>(
-    `SELECT id, name, color, kind, sort_order, created_at
+    `SELECT id, name, color, kind, is_tool, sort_order, created_at
      FROM languages
      WHERE id = $1`,
     [id],
@@ -71,9 +82,24 @@ async function getLanguage(id: number): Promise<Language> {
   return mapLanguage(rows[0]);
 }
 
+async function countMeanings(languageId: number): Promise<number> {
+  const database = await getDatabase();
+  const rows = await database.select<{ meaning_count: number }[]>(
+    `SELECT COUNT(*) AS meaning_count FROM meanings WHERE language_id = $1`,
+    [languageId],
+  );
+  return Number(rows[0]?.meaning_count ?? 0);
+}
+
 export const languagesRepository = {
-  async list(): Promise<LanguageWithMeaningCount[]> {
+  /**
+   * Lists languages for one surface. Library surfaces see only languages and
+   * frameworks; Commands surfaces see tools as well; Settings asks for all.
+   * Ordering is always language, framework, tool, then sort order and name.
+   */
+  async list(scope: LanguageScope = "all"): Promise<LanguageWithMeaningCount[]> {
     const database = await getDatabase();
+    const where = scope === "library" ? "WHERE l.is_tool = 0" : "";
     try {
       const rows = await database.select<LanguageRow[]>(
         `SELECT
@@ -81,18 +107,27 @@ export const languagesRepository = {
            l.name,
            l.color,
            l.kind,
+           l.is_tool,
            l.sort_order,
            l.created_at,
-           COUNT(m.id) AS meaning_count
+           (SELECT COUNT(*) FROM meanings WHERE language_id = l.id) AS meaning_count,
+           (SELECT COUNT(*) FROM commands WHERE language_id = l.id) AS command_count
          FROM languages AS l
-         LEFT JOIN meanings AS m ON m.language_id = l.id
-         GROUP BY l.id
-         ORDER BY l.sort_order ASC, l.name COLLATE NOCASE ASC`,
+         ${where}
+         ORDER BY
+           CASE
+             WHEN l.is_tool = 1 THEN 2
+             WHEN l.kind = 'language' THEN 0
+             ELSE 1
+           END ASC,
+           l.sort_order ASC,
+           l.name COLLATE NOCASE ASC`,
       );
 
       return rows.map((row) => ({
         ...mapLanguage(row),
         meaningCount: row.meaning_count ?? 0,
+        commandCount: row.command_count ?? 0,
       }));
     } catch (error) {
       throw translateDatabaseError(error, "Could not list languages");
@@ -111,13 +146,14 @@ export const languagesRepository = {
     const name = normalizeLanguageName(input.name);
     const color = normalizeColor(input.color);
     assertLanguageKind(input.kind);
+    const columns = languageKindToColumns(input.kind);
 
     const database = await getDatabase();
     try {
       const result = await database.execute(
-        `INSERT INTO languages (name, color, kind, sort_order)
-         VALUES ($1, $2, $3, $4)`,
-        [name, color, input.kind, input.sortOrder ?? 0],
+        `INSERT INTO languages (name, color, kind, sort_order, is_tool)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [name, color, columns.kind, input.sortOrder ?? 0, columns.isTool],
       );
       if (result.lastInsertId === undefined) {
         throw new Error("SQLite did not return the new language id.");
@@ -137,14 +173,29 @@ export const languagesRepository = {
     const kind = input.kind ?? current.kind;
     assertLanguageKind(kind);
     const sortOrder = input.sortOrder ?? current.sortOrder;
+    const columns = languageKindToColumns(kind);
+
+    // A tool can only be used by commands. Moving a language or framework
+    // with Library meanings into the tool group would leave those meanings
+    // attached to a type the Library never displays.
+    if (columns.isTool && current.kind !== "tool") {
+      const meaningCount = await countMeanings(id);
+      if (meaningCount > 0) {
+        throw new ValidationError(
+          `This has ${meaningCount} meaning${
+            meaningCount === 1 ? "" : "s"
+          } in the Library. Tools can only be used by commands.`,
+        );
+      }
+    }
 
     const database = await getDatabase();
     try {
       const result = await database.execute(
         `UPDATE languages
-         SET name = $1, color = $2, kind = $3, sort_order = $4
-         WHERE id = $5`,
-        [name, color, kind, sortOrder, id],
+         SET name = $1, color = $2, kind = $3, sort_order = $4, is_tool = $5
+         WHERE id = $6`,
+        [name, color, columns.kind, sortOrder, columns.isTool, id],
       );
       if (result.rowsAffected === 0) {
         throw new NotFoundError(`Language #${id} was not found.`);
@@ -158,14 +209,27 @@ export const languagesRepository = {
   async delete(id: number): Promise<void> {
     const database = await getDatabase();
 
-    try {
-      const counts = await database.select<{ meaning_count: number }[]>(
-        `SELECT COUNT(*) AS meaning_count FROM meanings WHERE language_id = $1`,
+    async function usageCounts(): Promise<{
+      meaning_count: number;
+      command_count: number;
+    }> {
+      const counts = await database.select<
+        { meaning_count: number; command_count: number }[]
+      >(
+        `SELECT
+           (SELECT COUNT(*) FROM meanings WHERE language_id = $1) AS meaning_count,
+           (SELECT COUNT(*) FROM commands WHERE language_id = $1) AS command_count`,
         [id],
       );
-      const meaningCount = counts[0]?.meaning_count ?? 0;
-      if (meaningCount > 0) {
-        throw new LanguageInUseError(id, meaningCount);
+      return counts[0] ?? { meaning_count: 0, command_count: 0 };
+    }
+
+    try {
+      const counts = await usageCounts();
+      const meaningCount = Number(counts.meaning_count);
+      const commandCount = Number(counts.command_count);
+      if (meaningCount > 0 || commandCount > 0) {
+        throw new LanguageInUseError(id, meaningCount, commandCount);
       }
 
       const result = await database.execute(`DELETE FROM languages WHERE id = $1`, [id]);
@@ -180,11 +244,12 @@ export const languagesRepository = {
       // The count above is the friendly path. This fallback covers a database
       // error such as the RESTRICT constraint being hit by another connection.
       if (errorMessage(error).toLowerCase().includes("foreign key constraint failed")) {
-        const counts = await database.select<{ meaning_count: number }[]>(
-          `SELECT COUNT(*) AS meaning_count FROM meanings WHERE language_id = $1`,
-          [id],
+        const counts = await usageCounts();
+        throw new LanguageInUseError(
+          id,
+          Number(counts.meaning_count) || 0,
+          Number(counts.command_count) || 0,
         );
-        throw new LanguageInUseError(id, counts[0]?.meaning_count ?? 1);
       }
 
       throw translateDatabaseError(error, `Could not delete language #${id}`);

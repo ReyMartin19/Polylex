@@ -16,8 +16,11 @@ Built with Tauri v2, Vue 3, TypeScript, Vite, and the Tauri SQL plugin.
   examples, gotcha notes, tags, and "Easily confused" / "Similar to" banners
 - **Editor:** add or edit a word with several meanings, tags, and links between
   meanings, with validation and an unsaved-changes guard
-- **Languages and frameworks:** create, rename, recolor, and delete them in
-  Settings
+- **Commands:** save terminal commands and whole setup sequences as ordered
+  steps, with one-click copy, grouped by language, framework, or tool
+- **Languages, frameworks, and tools:** create, rename, recolor, and delete
+  them in Settings; tools such as Windows and Networking are only used by
+  commands
 - **Themes:** dark by default, with a light mode that is remembered between runs
 - **Offline:** all data stays on your machine
 
@@ -38,7 +41,7 @@ Built with Tauri v2, Vue 3, TypeScript, Vite, and the Tauri SQL plugin.
 | `Up` / `Down` | Move through the result list |
 | `Enter` | Open the selected word |
 | `Esc` | Clear the search, close a dialog, or go back |
-| `Ctrl+S` | Save in the word editor |
+| `Ctrl+S` | Save in the word or command editor |
 
 ## Prerequisites (Windows, for development)
 
@@ -68,8 +71,24 @@ npm run build              # typecheck and production frontend build
 cargo fmt --manifest-path src-tauri\Cargo.toml -- --check
 ```
 
+## Project structure
+
+- `src/views/` holds the top-level screens: the Library and Commands lists,
+  the word and command pages, their shared editors (`WordEditorView`,
+  `CommandEditorView`), and Settings.
+- `src/components/` contains the reusable chrome: sidebar, page header,
+  confirm dialogs, language chip and filter, and code blocks.
+- `src/db/` contains the SQLite client, migrations, seed data, and the typed
+  repositories for words, languages, commands, tags, and links.
+- `src/stores/` holds the Pinia app store for theme, language filters, and the
+  selected result in each section.
+- `src-tauri/` is the Tauri v2 backend that loads the database and window.
+
 ## Notes
 
+- Tools are stored in the `languages` table as `kind = 'framework'` with
+  `is_tool = 1` because SQLite cannot alter the original `kind` CHECK
+  constraint. The UI translates this back to the Tool type.
 - A pair of meanings can have one relationship ("Similar to" or "Easily
   confused with"). Several relationships between the same two meanings would
   need a schema change.
